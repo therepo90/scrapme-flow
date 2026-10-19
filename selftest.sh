@@ -7,7 +7,7 @@ exec > >(tee selftest.log) 2>&1
 
 started=$(date +%s); rc=0
 echo "${B}scrapme self test${N} · $(date)"
-info "1) dependencies  2) npm + typecheck  3) tests (no docker/internet)  4) build: dist/ with the *.flow.xml"
+info "1) dependencies  2) npm + typecheck  3) tests (no docker/internet)  4) build + the built hello example"
 info "5) retry demo (CouchDB)  6) biznesradar example (scrap-anything, CouchDB, Mailpit)  7) summary"
 
 step "1/7 dependencies: CouchDB, Mailpit, scrap-anything, LightyErrors"
@@ -20,20 +20,12 @@ if npm run -s typecheck; then ok "types OK"; else fail "typecheck failed"; rc=1;
 step "3/7 tests: npm test (every *.test.ts next to its class; fake scrap-anything / CouchDB / SMTP / LightyErrors)"
 if npm test --silent; then ok "tests OK"; else fail "tests failed - see above"; rc=1; fi
 
-step "4/7 build: tsc → dist/, then the flow XML files are copied next to the compiled code"
-if [ ! -d "$SCRAP_ANYTHING_DIR/client/node_modules" ]; then
-  info "installing the client's build tools ($SCRAP_ANYTHING_DIR/client)..."
-  npm install --prefix "$SCRAP_ANYTHING_DIR/client" --no-fund --no-audit >/dev/null || { fail "npm install in the client failed"; rc=1; }
-fi
+step "4/7 build: tsc → dist/ (library + examples, flows included - they are .ts) and the built hello example runs"
 if npm run -s build >/dev/null; then
-  missing=0
-  for f in dist/src/flows/scrape.flow.xml dist/examples/biznesradar/biznesradar.flow.xml dist/examples/retry-demo/retry-demo.flow.xml; do
-    if [ -f "$f" ]; then ok "$f"; else fail "$f is missing - the built app would not find its flow"; missing=1; fi
-  done
-  [ $missing -eq 0 ] || rc=1
-  if FLOW_SAVE_RUNS=false LOG_LEVEL=error node --env-file-if-exists=.env dist/examples/retry-demo/retry-demo.main.js >/dev/null; then
-    ok "the built retry demo runs from dist/ (flows found)"
-  else fail "the built retry demo failed"; rc=1; fi
+  ok "dist/ built"
+  if out=$(FLOW_SAVE_RUNS=false LOG_LEVEL=error node --env-file-if-exists=.env dist/examples/hello/hello.main.js selftest) && [[ "$out" == *"Hello, selftest!"* ]]; then
+    ok "dist/examples/hello prints: Hello, selftest!"
+  else fail "the built hello example failed: $out"; rc=1; fi
 else fail "build failed (npm run build)"; rc=1; fi
 
 step "5/7 retry demo: flaky + timing out steps, run and errors stored in CouchDB ($COUCHDB_RUNS_DB)"

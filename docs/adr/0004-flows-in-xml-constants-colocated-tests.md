@@ -1,6 +1,6 @@
 # 0004. Flows in XML, constants for states and codes, tests next to the code
 
-- Status: Accepted
+- Status: Accepted; the XML flows, CommandRegistry and flow-copy build are superseded by [0005](0005-flows-in-typescript-app-container.md)
 - Date: 2026-10-19
 - Commit: this commit
 - Amends: [0002](0002-command-pattern-flows-di.md)

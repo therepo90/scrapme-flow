@@ -7,11 +7,10 @@ import { LINE_LEVEL } from '../logging/logger.models.js';
 import type { ErrorReporter } from '../reporting/reporting.models.js';
 import { RunDocIds } from '../storage/run-doc-ids.js';
 import { DOC_TYPE, type FlowErrorDoc, type FlowRunDoc, type FlowRunStore } from '../storage/storage.models.js';
-import { preview } from '../util/preview.js';
+import { Preview } from '../util/preview.js';
 import type { CommandExecutor } from './command-executor.js';
-import type { CommandRegistry } from './command-registry.js';
 import type { CommandResolver } from './command-resolver.js';
-import { FlowCancelledError, FlowFailedError, serializeError } from './flow-errors.js';
+import { FlowCancelledError, FlowFailedError, FlowErrors } from './flow-errors.js';
 import type { FlowParams } from './flow-params.js';
 import {
   ATTEMPT_OUTCOME,
@@ -33,8 +32,7 @@ import type { StepInputBuilder } from './step-input-builder.js';
  * report's breadcrumbs; a step that finally fails is reported once (ErrorReporter → LightyErrors) and ends the run.
  * The run itself is stored when it starts and ends.
  *
- * Before anything runs: unknown commands → FlowDefinitionError, input not matching the `<param>`s →
- * FlowInputError (both thrown, nothing stored). After that `run` never throws for a failing step — check
+ * Before anything runs: input not matching the flow's params → FlowInputError (thrown, nothing stored). After that `run` never throws for a failing step — check
  * `result.status`, or use `runOrThrow`.
  */
 @injectable()
@@ -44,7 +42,6 @@ export class FlowRunner {
   public constructor(
     @inject(TYPES.Config) private readonly config: ScrapmeConfig,
     @inject(TYPES.Logger) logger: Logger,
-    @inject(TYPES.CommandRegistry) private readonly registry: CommandRegistry,
     @inject(TYPES.CommandResolver) private readonly resolver: CommandResolver,
     @inject(TYPES.CommandExecutor) private readonly executor: CommandExecutor,
     @inject(TYPES.StepInputBuilder) private readonly inputs: StepInputBuilder,
@@ -60,7 +57,6 @@ export class FlowRunner {
     input: Readonly<Record<string, unknown>>,
     options: RunOptions = {},
   ): Promise<FlowRunResult<S>> {
-    this.registry.check(flow);
     let state = this.params.apply(flow, input);
     const runId = options.runId ?? randomUUID();
     const log = this.logger.child({ flow: flow.name, runId });
@@ -73,7 +69,7 @@ export class FlowRunner {
       status: RUN_STATUS.RUNNING,
       tags: { ...flow.tags },
       input: this.short(state),
-      steps: flow.steps.map((s) => ({ key: s.key, command: s.command, status: STEP_STATUS.SKIPPED, attempts: [], durationMs: 0 })),
+      steps: flow.steps.map((s) => ({ key: s.key, command: s.commandName, status: STEP_STATUS.SKIPPED, attempts: [], durationMs: 0 })),
       startedAt: started.toISOString(),
     };
     await this.store.runStarted(doc);
@@ -84,7 +80,7 @@ export class FlowRunner {
     let failure: { step: StepDefinition; error: unknown; attempts: AttemptReport[]; input: unknown } | null = null;
 
     for (const [index, step] of flow.steps.entries()) {
-      const stepLog = log.child({ step: step.key, command: step.command });
+      const stepLog = log.child({ step: step.key, command: step.commandName });
       let command: Command;
       let stepInput: unknown;
       try {
@@ -102,7 +98,7 @@ export class FlowRunner {
       }
 
       stepLog.info('step started');
-      this.reporter.log(`step ${step.key} (${step.command}) started`, { runId });
+      this.reporter.log(`step ${step.key} (${step.commandName}) started`, { runId });
       const maxAttempts = this.executor.policy(step, command).maxAttempts;
       const execution = await this.executor.execute(
         step,
@@ -119,7 +115,7 @@ export class FlowRunner {
 
       const stepReport: StepReport = {
         key: step.key,
-        command: step.command,
+        command: step.commandName,
         status: execution.ok ? STEP_STATUS.SUCCEEDED : STEP_STATUS.FAILED,
         attempts: execution.attempts,
         durationMs: execution.durationMs,
@@ -132,7 +128,7 @@ export class FlowRunner {
         this.reporter.log(`step ${step.key} succeeded`, { runId, attempts: execution.attempts.length, ms: execution.durationMs });
         continue;
       }
-      stepReport.error = serializeError(execution.error);
+      stepReport.error = FlowErrors.serialize(execution.error);
       doc.steps[index] = stepReport;
       failure = { step, error: execution.error, attempts: execution.attempts, input: stepInput };
       break;
@@ -185,14 +181,14 @@ export class FlowRunner {
     doc: FlowRunDoc,
     log: Logger,
   ): Promise<void> {
-    const error = serializeError(failure.error);
+    const error = FlowErrors.serialize(failure.error);
     result.error = error;
     result.cause = failure.error;
     const last = failure.attempts.at(-1);
     const eventId = this.reporter.report(failure.error, {
       flow: flow.name,
       step: failure.step.key,
-      command: failure.step.command,
+      command: failure.step.commandName,
       runId,
       attempt: last?.attempt ?? 1,
       maxAttempts: failure.attempts.length,
@@ -225,11 +221,11 @@ export class FlowRunner {
       runId: run.runId,
       flow: run.flow,
       step: step.key,
-      command: step.command,
+      command: step.commandName,
       attempt,
       maxAttempts,
       final,
-      error: report.error ?? serializeError(error),
+      error: report.error ?? FlowErrors.serialize(error),
       input: this.short(input),
       at: new Date().toISOString(),
     };
@@ -237,10 +233,10 @@ export class FlowRunner {
   }
 
   private setupFailure(error: unknown): AttemptReport {
-    return { attempt: 1, startedAt: new Date().toISOString(), durationMs: 0, outcome: ATTEMPT_OUTCOME.FAILED, error: serializeError(error) };
+    return { attempt: 1, startedAt: new Date().toISOString(), durationMs: 0, outcome: ATTEMPT_OUTCOME.FAILED, error: FlowErrors.serialize(error) };
   }
 
   private short(value: unknown): unknown {
-    return preview(value, this.config.flow.maxStoredChars);
+    return Preview.of(value, this.config.flow.maxStoredChars);
   }
 }

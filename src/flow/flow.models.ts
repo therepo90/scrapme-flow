@@ -24,10 +24,8 @@ export const ERROR_CODE = {
   COMMAND_TIMEOUT: 'COMMAND_TIMEOUT',
   FLOW_CANCELLED: 'FLOW_CANCELLED',
   FLOW_FAILED: 'FLOW_FAILED',
-  /** The flow XML is invalid (syntax, unknown element/attribute, bad reference, duplicate key). */
+  /** The flow definition is invalid (shape, bad reference, duplicate key, not a command). */
   FLOW_DEFINITION: 'FLOW_DEFINITION',
-  /** A step names a command that isn't registered. */
-  UNKNOWN_COMMAND: 'UNKNOWN_COMMAND',
   /** The run input doesn't match the flow's `<param>`s. */
   FLOW_INPUT: 'FLOW_INPUT',
   /** ScrapePageCommand: the URL is a file (PDF…), not an HTML page. */
@@ -39,7 +37,7 @@ export const ERROR_CODE = {
 } as const;
 export type ErrorCode = (typeof ERROR_CODE)[keyof typeof ERROR_CODE];
 
-/** Retry/timeout settings. Precedence: step (XML attributes) > command.options > FLOW_* config defaults. */
+/** Retry/timeout settings. Precedence: step > command.options > FLOW_* config defaults. */
 export interface CommandOptions {
   /** Retries after the first attempt (attempts = retries + 1). */
   retries?: number;
@@ -69,7 +67,8 @@ export interface CommandContext {
 
 /**
  * One unit of work. Implement it as an `@injectable()` class: dependencies come through the constructor
- * (`@inject(TYPES.X)`), the input is what the step's `<input>` in the flow XML builds (default: the whole state),
+ * (`@inject(SomeService)` — resolved from your app's container), the input is what the step's `input` builds
+ * (default: the whole state),
  * the returned value is stored in the state under the step key.
  */
 export interface Command<I = unknown, O = unknown> {
@@ -83,59 +82,96 @@ export interface Command<I = unknown, O = unknown> {
 /** A command class (resolved from the DI container, so its constructor injections work). */
 export type CommandClass<I = unknown, O = unknown> = abstract new (...args: never[]) => Command<I, O>;
 
-/** What a command name in the flow XML stands for: a class (DI) or a ready instance (e.g. Commands.from(...)). */
+/** What a step runs: a command class (resolved from the DI container) or a ready instance (e.g. new FunctionCommand(...)). */
 export type CommandRef<I = unknown, O = unknown> = CommandClass<I, O> | Command<I, O>;
 
-/** Command names → commands, as given to Scrapme.create({ commands }). */
-export type CommandMap = Readonly<Record<string, CommandRef<never, unknown>>>;
-
-/** Kind of a value written in the XML (param default, field value). */
+/** Kind of a param value (checked when a run starts). */
 export const VALUE_TYPE = { STRING: 'string', NUMBER: 'number', BOOLEAN: 'boolean', JSON: 'json' } as const;
 export type ValueType = (typeof VALUE_TYPE)[keyof typeof VALUE_TYPE];
 
-/** `<param name required default type>` — a value the caller passes into the run. */
+/** The state as a field function sees it: the run input plus the outputs of the steps so far, by key (shape up to the flow). */
+export type FlowState = Readonly<Record<string, any>>;
+
+/** One property of a step input, as written in a flow file. */
+export type FieldConfig =
+  /** A value from the state (dotted path: "page.finalUrl"); missing → MISSING_VALUE, unless optional. */
+  | { readonly from: string; readonly optional?: boolean }
+  /** A literal. */
+  | { readonly value: unknown }
+  /** Computed from the state in plain JS: `(s) => 'doc:' + s.report.symbol`. */
+  | ((state: FlowState) => unknown);
+
+/** A value the caller passes into the run, as written in a flow file. */
+export interface ParamConfig {
+  readonly required?: boolean;
+  /** Default `string`. */
+  readonly type?: ValueType;
+  readonly default?: unknown;
+  readonly description?: string;
+}
+
+/** One step, as written in a flow file. */
+export interface StepConfig extends CommandOptions {
+  /** Name the output is stored under in the state. Default: the command's name (class name). */
+  readonly key?: string;
+  readonly command: CommandRef<never, unknown>;
+  /** The step input is (a copy of) this value of the state. Without it and without `input`: the whole state. */
+  readonly inputFrom?: string;
+  /** The step input is an object with these properties (names may be dotted paths: "headers.Accept-Language"). */
+  readonly input?: Readonly<Record<string, FieldConfig>>;
+  readonly description?: string;
+}
+
+/**
+ * A flow as written in a `*.flow.ts` file: `export const myFlow = new Flow({ name, params, steps })`.
+ * JSON-like data plus the command classes (and plain functions where a value is computed).
+ */
+export interface FlowConfig {
+  readonly name: string;
+  readonly description?: string;
+  /** Stored with every run, sent as tags with error reports. */
+  readonly tags?: Readonly<Record<string, string>>;
+  readonly params?: Readonly<Record<string, ParamConfig>>;
+  readonly steps: readonly StepConfig[];
+}
+
+/** A param after validation. */
 export interface FlowParam {
   readonly name: string;
   readonly required: boolean;
   readonly type: ValueType;
-  /** Already converted to `type`. */
   readonly default?: unknown;
 }
 
-/** `<field name="a.b" from|value|template>` — one value of a step input. `name` may be a dotted path. */
+/** A field after validation (`name` may be a dotted path). */
 export type InputField =
   | { readonly name: string; readonly from: string; readonly optional: boolean }
   | { readonly name: string; readonly value: unknown }
-  | { readonly name: string; readonly template: string };
+  | { readonly name: string; readonly compute: (state: FlowState) => unknown };
 
-/**
- * `<input from="path">` + `<field>`s. No `<input>` = the whole state. With `from` only = that value.
- * With fields = an object (a copy of `from`'s object when given) with every field set in order.
- */
+/** How a step builds its input; undefined on the step = the whole state. */
 export interface InputSpec {
   readonly from?: string;
   readonly fields: readonly InputField[];
 }
 
-/** One `<step>`. */
+/** A step after validation. */
 export interface StepDefinition {
   readonly key: string;
-  /** Name in the CommandRegistry. */
-  readonly command: string;
+  readonly command: CommandRef;
+  /** Class name or FunctionCommand name — for logs, stored runs and reports. */
+  readonly commandName: string;
   readonly options: CommandOptions;
-  /** undefined = the command gets the whole state. */
   readonly input?: InputSpec;
   readonly description?: string;
 }
 
-/** Everything a `<flow>` says. */
+/** A flow after validation (Flow). */
 export interface FlowDefinition {
   readonly name: string;
   readonly tags: Readonly<Record<string, string>>;
   readonly params: readonly FlowParam[];
   readonly steps: readonly StepDefinition[];
-  /** File (or label) the flow was read from — shown in errors. */
-  readonly source: string;
   readonly description?: string;
 }
 

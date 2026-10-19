@@ -4,7 +4,7 @@ import { RUN_STATUS } from '../flow/flow.models.ts';
 import { Logger } from '../logging/logger.ts';
 import { LOG_LEVEL } from '../logging/logger.models.ts';
 import { InMemoryCouch, RecordingLogSink } from '../testing/fakes.ts';
-import { testConfig } from '../testing/test-config.ts';
+import { TestConfig } from '../testing/test-config.ts';
 import { CouchFlowRunStore } from './couch-flow-run-store.ts';
 import { DOC_TYPE, type FlowErrorDoc, type FlowRunDoc } from './storage.models.ts';
 
@@ -38,7 +38,7 @@ describe('CouchFlowRunStore', () => {
   const setup = () => {
     const couch = new InMemoryCouch();
     const sink = new RecordingLogSink();
-    const store = new CouchFlowRunStore(testConfig({ COUCHDB_RUNS_DB: 'runs' }), couch, new Logger(LOG_LEVEL.INFO, {}, sink));
+    const store = new CouchFlowRunStore(TestConfig.create({ COUCHDB_RUNS_DB: 'runs' }), couch, new Logger(LOG_LEVEL.INFO, {}, sink));
     return { couch, sink, store, db: couch.database('runs') };
   };
 

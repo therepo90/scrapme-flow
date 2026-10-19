@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { sleep, withTimeout } from './abort.ts';
+import { Timing } from './timing.ts';
 
-describe('sleep', () => {
+describe('Timing.sleep', () => {
   it('resolves after the delay', async () => {
     const started = Date.now();
 
-    await sleep(5);
+    await Timing.sleep(5);
 
     assert.ok(Date.now() - started >= 4);
   });
@@ -15,21 +15,21 @@ describe('sleep', () => {
     const ac = new AbortController();
     setTimeout(() => ac.abort(new Error('stop')), 2);
 
-    await assert.rejects(sleep(5_000, ac.signal), /stop/);
-    await assert.rejects(sleep(5_000, AbortSignal.abort(new Error('early'))), /early/);
+    await assert.rejects(Timing.sleep(5_000, ac.signal), /stop/);
+    await assert.rejects(Timing.sleep(5_000, AbortSignal.abort(new Error('early'))), /early/);
   });
 });
 
-describe('withTimeout', () => {
+describe('Timing.withTimeout', () => {
   it('returns the result of work that finishes in time', async () => {
-    assert.equal(await withTimeout(async () => 42, 100, () => new Error('late')), 42);
+    assert.equal(await Timing.withTimeout(async () => 42, 100, () => new Error('late')), 42);
   });
 
   it('rejects at the timeout even when the work ignores its signal, and aborts that signal', async () => {
     let signal: AbortSignal | undefined;
 
     await assert.rejects(
-      withTimeout(
+      Timing.withTimeout(
         (s) => {
           signal = s;
           return new Promise(() => undefined);
@@ -46,6 +46,6 @@ describe('withTimeout', () => {
     const parent = new AbortController();
     setTimeout(() => parent.abort(new Error('cancelled')), 2);
 
-    await assert.rejects(withTimeout(() => new Promise(() => undefined), 5_000, () => new Error('late'), parent.signal), /cancelled/);
+    await assert.rejects(Timing.withTimeout(() => new Promise(() => undefined), 5_000, () => new Error('late'), parent.signal), /cancelled/);
   });
 });

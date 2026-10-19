@@ -3,7 +3,7 @@ import { after, afterEach, before, describe, it } from 'node:test';
 import { PermanentError } from '../flow/flow-errors.ts';
 import { ERROR_CODE } from '../flow/flow.models.ts';
 import { FakeSmtpServer } from '../testing/fake-smtp-server.ts';
-import { testConfig } from '../testing/test-config.ts';
+import { TestConfig } from '../testing/test-config.ts';
 import { SmtpMailer } from './smtp-mailer.ts';
 
 /** The real nodemailer against a fake SMTP server. */
@@ -14,7 +14,7 @@ describe('SmtpMailer', () => {
   before(async () => {
     const port = await smtp.start();
     smtp.rejectRecipients.add('nobody@x.test');
-    mailer = new SmtpMailer(testConfig({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(port), SMTP_TIMEOUT_MS: '2000', MAIL_FROM: 'scrapme <scrapme@x.test>' }));
+    mailer = new SmtpMailer(TestConfig.create({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(port), SMTP_TIMEOUT_MS: '2000', MAIL_FROM: 'scrapme <scrapme@x.test>' }));
   });
 
   afterEach(() => {

@@ -1,24 +1,19 @@
 import { inject, injectable, type Container } from 'inversify';
 import { TYPES } from '../di/types.js';
-import type { CommandRegistry } from './command-registry.js';
-import type { Command } from './flow.models.js';
+import type { Command, CommandRef } from './flow.models.js';
 
 /**
- * Turns a command name from the flow into an instance: registered classes come from the DI container (autobind,
- * so any `@injectable()` command gets its constructor dependencies without a binding), instances are used as is.
+ * Turns a step's command into an instance: classes come from scrapme's container (autobind; its parent is your
+ * app's container, so a command's `@inject(...)` gets your services), instances are used as they are.
  */
 @injectable()
 export class CommandResolver {
-  public constructor(
-    @inject(TYPES.Container) private readonly container: Container,
-    @inject(TYPES.CommandRegistry) private readonly registry: CommandRegistry,
-  ) {}
+  public constructor(@inject(TYPES.Container) private readonly container: Container) {}
 
-  public resolve(name: string): Command {
-    const ref = this.registry.get(name);
+  public resolve(ref: CommandRef): Command {
     if (typeof ref !== 'function') return ref;
     const command = this.container.get<Command>(ref as unknown as new () => Command);
-    if (!command || typeof command.execute !== 'function') throw new TypeError(`${ref.name} (command "${name}") has no execute method`);
+    if (!command || typeof command.execute !== 'function') throw new TypeError(`${ref.name} has no execute method`);
     return command;
   }
 }

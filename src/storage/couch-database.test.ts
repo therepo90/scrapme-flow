@@ -3,7 +3,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { Logger } from '../logging/logger.ts';
 import { LOG_LEVEL } from '../logging/logger.models.ts';
 import { FakeCouchDb } from '../testing/fake-couchdb.ts';
-import { testConfig } from '../testing/test-config.ts';
+import { TestConfig } from '../testing/test-config.ts';
 import { CouchConnection } from './couch-connection.ts';
 import { CouchError } from './couch-error.ts';
 import { CREATE_RESULT } from './storage.models.ts';
@@ -25,7 +25,7 @@ describe('CouchDatabase', () => {
   beforeEach(() => {
     server.databases.clear();
     server.failNext = 0;
-    couch = new CouchConnection(testConfig({ COUCHDB_URL: url, COUCHDB_PASSWORD: 'secret', COUCHDB_PUBLIC_URL: 'http://ui.test', COUCHDB_RETRY_LIMIT: '0' }), new Logger(LOG_LEVEL.SILENT));
+    couch = new CouchConnection(TestConfig.create({ COUCHDB_URL: url, COUCHDB_PASSWORD: 'secret', COUCHDB_PUBLIC_URL: 'http://ui.test', COUCHDB_RETRY_LIMIT: '0' }), new Logger(LOG_LEVEL.SILENT));
   });
 
   describe('upsert', () => {
@@ -58,13 +58,13 @@ describe('CouchDatabase', () => {
     });
 
     it('throws a non-retryable CouchError for wrong credentials', async () => {
-      const wrong = new CouchConnection(testConfig({ COUCHDB_URL: url, COUCHDB_PASSWORD: 'wrong' }), new Logger(LOG_LEVEL.SILENT));
+      const wrong = new CouchConnection(TestConfig.create({ COUCHDB_URL: url, COUCHDB_PASSWORD: 'wrong' }), new Logger(LOG_LEVEL.SILENT));
 
       await assert.rejects(wrong.database('results').get('a'), (err: unknown) => err instanceof CouchError && err.status === 401 && !err.retryable);
     });
 
     it('throws a retryable CouchError when CouchDB is unavailable (retries of got switched off)', async () => {
-      const noRetry = new CouchConnection(testConfig({ COUCHDB_URL: url, COUCHDB_PASSWORD: 'secret', COUCHDB_RETRY_LIMIT: '0' }), new Logger(LOG_LEVEL.SILENT));
+      const noRetry = new CouchConnection(TestConfig.create({ COUCHDB_URL: url, COUCHDB_PASSWORD: 'secret', COUCHDB_RETRY_LIMIT: '0' }), new Logger(LOG_LEVEL.SILENT));
       server.failNext = 1;
 
       await assert.rejects(noRetry.database('results').get('a'), (err: unknown) => err instanceof CouchError && err.status === 503 && err.retryable);
@@ -84,9 +84,9 @@ describe('CouchConnection', () => {
       const server = new FakeCouchDb();
       const url = await server.start();
 
-      const up = await new CouchConnection(testConfig({ COUCHDB_URL: url }), new Logger(LOG_LEVEL.SILENT)).ping();
+      const up = await new CouchConnection(TestConfig.create({ COUCHDB_URL: url }), new Logger(LOG_LEVEL.SILENT)).ping();
       await server.stop();
-      const down = await new CouchConnection(testConfig({ COUCHDB_URL: url }), new Logger(LOG_LEVEL.SILENT)).ping();
+      const down = await new CouchConnection(TestConfig.create({ COUCHDB_URL: url }), new Logger(LOG_LEVEL.SILENT)).ping();
 
       assert.equal(up, true);
       assert.equal(down, false);
@@ -95,7 +95,7 @@ describe('CouchConnection', () => {
 
   describe('database', () => {
     it('hands out one object per database name', () => {
-      const couch = new CouchConnection(testConfig(), new Logger(LOG_LEVEL.SILENT));
+      const couch = new CouchConnection(TestConfig.create(), new Logger(LOG_LEVEL.SILENT));
 
       assert.equal(couch.database('a'), couch.database('a'));
       assert.notEqual(couch.database('a'), couch.database('b'));

@@ -1,130 +1,118 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { inject, injectable } from 'inversify';
-import { createTestScrapme, type TestScrapme } from '../testing/test-scrapme.ts';
-import { CommandTimeoutError, FlowCancelledError, FlowDefinitionError, FlowFailedError, FlowInputError, PermanentError } from './flow-errors.ts';
-import { Commands } from './flow.ts';
-import { ATTEMPT_OUTCOME, ERROR_CODE, RUN_STATUS, STEP_STATUS, type Command, type CommandContext, type CommandMap } from './flow.models.ts';
+import { Container, inject, injectable } from 'inversify';
+import { TestScrapme } from '../testing/test-scrapme.ts';
+import { CommandTimeoutError, FlowCancelledError, FlowFailedError, FlowInputError, PermanentError } from './flow-errors.ts';
+import { Flow, FunctionCommand } from './flow.ts';
+import { ATTEMPT_OUTCOME, ERROR_CODE, RUN_STATUS, STEP_STATUS, VALUE_TYPE, type Command, type CommandContext, type FlowConfig, type StepConfig } from './flow.models.ts';
 
-const GREETING = Symbol.for('test.Greeting');
+/** A service of "the app". */
+@injectable()
+class Greeting {
+  public readonly text: string = 'Hello';
+}
 
 /** A command with an injected dependency. */
 @injectable()
 class GreetCommand implements Command<{ name: string }, string> {
-  public constructor(@inject(GREETING) private readonly greeting: string) {}
+  public constructor(@inject(Greeting) private readonly greeting: Greeting) {}
 
   public async execute(input: { name: string }): Promise<string> {
-    return `${this.greeting}, ${input.name}`;
+    return this.greeting.text + ', ' + input.name;
   }
 }
 
 /** Fails `failures` times, then returns the attempt number. */
 function flaky(failures: number, error: () => Error = () => new Error('temporary')): Command<unknown, number> {
-  return Commands.from('flaky', (_input: unknown, ctx: CommandContext) => {
+  return new FunctionCommand('flaky', (_input: unknown, ctx: CommandContext) => {
     if (ctx.attempt <= failures) throw error();
     return ctx.attempt;
   });
 }
 
 const seen: unknown[] = [];
-const COMMANDS: CommandMap = {
-  Greet: GreetCommand,
-  Inc: Commands.from('inc', (s: { a: number }) => s.a + 1),
-  Sum: Commands.from('sum', (s: { a: number; b: number }) => (seen.push(structuredClone(s)), s.a + s.b)),
-  Flaky2: flaky(2),
-  FlakyForever: flaky(100),
-  Permanent: flaky(100, () => new PermanentError('bad input')),
-  NotRetryable: flaky(100, () => Object.assign(new Error('401'), { retryable: false })),
-  MaxAttempts: Commands.from('max', (_: unknown, ctx: CommandContext) => ctx.maxAttempts, { retries: 4 }),
-  Hang: Commands.from('hang', () => new Promise<never>(() => undefined)),
-  Slow: Commands.from('slow', (_: unknown, ctx: CommandContext) => new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason)))),
-  Double: Commands.from('double', (s: { n: number }) => s.n * 2),
-  Long: Commands.from('long', () => 'x'.repeat(10_000)),
-  Never: Commands.from('never', () => 'never'),
-};
+const inc = new FunctionCommand('inc', (s: { a: number }) => s.a + 1);
+const sum = new FunctionCommand('sum', (s: { a: number; b: number }) => (seen.push(structuredClone(s)), s.a + s.b));
+const double = new FunctionCommand('double', (s: { n: number }) => s.n * 2);
+const never = new FunctionCommand('never', () => 'never');
+const permanent = flaky(100, () => new PermanentError('bad input'));
 
 describe('FlowRunner', () => {
-  let t: TestScrapme;
-  const flow = (xml: string) => t.scrapme.flowFromXml(xml);
+  let app: Container;
+  /** A scrapme for this flow, with fakes, inside the test's "app" container. */
+  const scrapmeFor = (flow: Flow | FlowConfig) => TestScrapme.create(flow, { container: app });
+  const oneStep = (step: StepConfig) => scrapmeFor({ name: 'one', steps: [{ key: 'x', ...step }] });
 
   beforeEach(() => {
     seen.length = 0;
-    t = createTestScrapme({ commands: COMMANDS, configure: (c) => c.bind(GREETING).toConstantValue('Hello') });
+    app = new Container();
+    app.bind(Greeting).toConstantValue({ text: 'Hi' });
   });
 
   describe('state', () => {
-    it('gives a step without <input> everything produced before it and stores its output under the step key', async () => {
-      const f = flow('<flow name="acc"><param name="a" type="number"/><step key="b" command="Inc"/><step key="c" command="Sum"/></flow>');
+    it('gives a step without input everything produced before it and stores its output under the step key', async () => {
+      const t = scrapmeFor({ name: 'acc', params: { a: { type: VALUE_TYPE.NUMBER } }, steps: [{ key: 'b', command: inc }, { key: 'c', command: sum }] });
 
-      const result = await t.scrapme.run(f, { a: 1 });
+      const result = await t.scrapme.run({ a: 1 });
 
       assert.equal(result.status, RUN_STATUS.SUCCEEDED);
       assert.deepEqual(seen, [{ a: 1, b: 2 }]);
       assert.deepEqual(result.state, { a: 1, b: 2, c: 3 });
     });
 
-    it('builds the input from the <input> fields', async () => {
-      const f = flow(`<flow name="input"><param name="first"/><param name="last"/>
-        <step key="greeting" command="Greet"><input><field name="name" template="{first} {last}"/></input></step></flow>`);
+    it('builds the input with plain JS from the state', async () => {
+      const t = scrapmeFor({
+        name: 'input',
+        params: { first: {}, last: {} },
+        steps: [{ command: GreetCommand, input: { name: (s) => s.first + ' ' + s.last } }],
+      });
 
-      const state = await t.scrapme.runOrThrow(f, { first: 'Ada', last: 'Lovelace' });
-
-      assert.equal(state.greeting, 'Hello, Ada Lovelace');
+      assert.equal((await t.scrapme.runOrThrow({ first: 'Ada', last: 'Lovelace' })).GreetCommand, 'Hi, Ada Lovelace');
     });
 
-    it('resolves command classes from the container with their dependencies', async () => {
-      const f = flow('<flow name="di"><param name="name"/><step key="greeting" command="Greet"/></flow>');
+    it('creates command classes with services from the app container (no bindings for the command)', async () => {
+      const t = scrapmeFor({ name: 'di', params: { name: {} }, steps: [{ key: 'greeting', command: GreetCommand }] });
 
-      assert.equal((await t.scrapme.runOrThrow(f, { name: 'Bob' })).greeting, 'Hello, Bob');
+      assert.equal((await t.scrapme.runOrThrow({ name: 'Bob' })).greeting, 'Hi, Bob');
     });
 
     it('fills in param defaults', async () => {
-      const f = flow('<flow name="defaults"><param name="n" type="number" default="21"/><step key="x" command="Double"/></flow>');
+      const t = scrapmeFor({ name: 'defaults', params: { n: { type: VALUE_TYPE.NUMBER, default: 21 } }, steps: [{ key: 'x', command: double }] });
 
-      assert.equal((await t.scrapme.runOrThrow(f, {})).x, 42);
+      assert.equal((await t.scrapme.runOrThrow()).x, 42);
     });
   });
 
   describe('before the run', () => {
     it('refuses an input without a required param, storing nothing', async () => {
-      const f = flow('<flow name="p"><param name="url" required="true"/><step key="x" command="Never"/></flow>');
+      const t = scrapmeFor({ name: 'p', params: { url: { required: true } }, steps: [{ command: never }] });
 
-      await assert.rejects(t.scrapme.run(f, {}), FlowInputError);
+      await assert.rejects(t.scrapme.run({}), FlowInputError);
       assert.equal(t.runs.runs.size, 0);
-    });
-
-    it('refuses a flow with an unknown command (registered commands can change after loading)', async () => {
-      const f = flow('<flow name="p"><step key="x" command="Never"/></flow>');
-      const other = createTestScrapme();
-
-      await assert.rejects(other.scrapme.run(f, {}), (err: unknown) => err instanceof FlowDefinitionError && err.code === ERROR_CODE.UNKNOWN_COMMAND);
     });
   });
 
   describe('retries', () => {
     it('retries a failing step and succeeds', async () => {
-      const result = await t.scrapme.run(flow('<flow name="retry"><step key="x" command="Flaky2"/></flow>'), {});
+      const result = await oneStep({ command: flaky(2) }).scrapme.run();
 
-      assert.equal(result.status, RUN_STATUS.SUCCEEDED);
       assert.equal(result.state.x, 3);
       assert.deepEqual(result.steps[0]?.attempts.map((a) => a.outcome), [ATTEMPT_OUTCOME.FAILED, ATTEMPT_OUTCOME.FAILED, ATTEMPT_OUTCOME.SUCCEEDED]);
     });
 
     it('stores every failed attempt but reports nothing when the step recovers', async () => {
-      await t.scrapme.run(flow('<flow name="retry"><step key="x" command="Flaky2"/></flow>'), {});
+      const t = oneStep({ command: flaky(2) });
 
-      assert.deepEqual(
-        t.runs.errors.map((e) => [e._id.split(':').slice(2).join(':'), e.final]),
-        [
-          ['x:1', false],
-          ['x:2', false],
-        ],
-      );
+      await t.scrapme.run();
+
+      assert.deepEqual(t.runs.errors.map((e) => [e.step, e.attempt, e.final]), [['x', 1, false], ['x', 2, false]]);
       assert.equal(t.reporter.reports.length, 0);
     });
 
     it('gives up after retries + 1 attempts, reports once and skips the rest', async () => {
-      const result = await t.scrapme.run(flow('<flow name="fail"><step key="x" command="FlakyForever" retries="1"/><step key="y" command="Never"/></flow>'), {});
+      const t = scrapmeFor({ name: 'fail', steps: [{ key: 'x', command: flaky(100), retries: 1 }, { key: 'y', command: never }] });
+
+      const result = await t.scrapme.run();
 
       assert.equal(result.status, RUN_STATUS.FAILED);
       assert.equal(result.steps[0]?.attempts.length, 2);
@@ -137,16 +125,16 @@ describe('FlowRunner', () => {
     });
 
     it('does not retry a PermanentError or an error flagged retryable: false', async () => {
-      const permanent = await t.scrapme.run(flow('<flow name="p"><step key="x" command="Permanent"/></flow>'), {});
-      const flagged = await t.scrapme.run(flow('<flow name="f"><step key="x" command="NotRetryable"/></flow>'), {});
+      const p = await oneStep({ command: permanent }).scrapme.run();
+      const f = await oneStep({ command: flaky(100, () => Object.assign(new Error('401'), { retryable: false })) }).scrapme.run();
 
-      assert.equal(permanent.steps[0]?.attempts.length, 1);
-      assert.equal(permanent.error?.name, 'PermanentError');
-      assert.equal(flagged.steps[0]?.attempts.length, 1);
+      assert.equal(p.steps[0]?.attempts.length, 1);
+      assert.equal(p.error?.name, 'PermanentError');
+      assert.equal(f.steps[0]?.attempts.length, 1);
     });
 
     it('takes retries from the command when the step does not set them', async () => {
-      const state = await t.scrapme.runOrThrow(flow('<flow name="opts"><step key="x" command="MaxAttempts"/></flow>'), {});
+      const state = await oneStep({ command: new FunctionCommand('max', (_: unknown, ctx: CommandContext) => ctx.maxAttempts, { retries: 4 }) }).scrapme.runOrThrow();
 
       assert.equal(state.x, 5);
     });
@@ -154,19 +142,19 @@ describe('FlowRunner', () => {
 
   describe('timeouts and cancellation', () => {
     it('fails a hanging attempt with CommandTimeoutError', async () => {
-      const result = await t.scrapme.run(flow('<flow name="t"><step key="x" command="Hang" timeoutMs="20" retries="1"/></flow>'), {});
+      const result = await oneStep({ command: new FunctionCommand('hang', () => new Promise<never>(() => undefined)), timeoutMs: 20, retries: 1 }).scrapme.run();
 
       assert.deepEqual(result.steps[0]?.attempts.map((a) => a.outcome), [ATTEMPT_OUTCOME.TIMEOUT, ATTEMPT_OUTCOME.TIMEOUT]);
       assert.ok(result.cause instanceof CommandTimeoutError);
     });
 
     it('stops at once when the run signal aborts and does not retry', async () => {
+      const slow = new FunctionCommand('slow', (_: unknown, ctx: CommandContext) => new Promise((_, reject) => ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason))));
       const ac = new AbortController();
       setTimeout(() => ac.abort(new Error('user')), 10);
 
-      const result = await t.scrapme.run(flow('<flow name="c"><step key="x" command="Slow" timeoutMs="5000" retries="3"/></flow>'), {}, { signal: ac.signal });
+      const result = await oneStep({ command: slow, timeoutMs: 5000, retries: 3 }).scrapme.run({}, { signal: ac.signal });
 
-      assert.equal(result.status, RUN_STATUS.FAILED);
       assert.ok(result.cause instanceof FlowCancelledError);
       assert.equal(result.steps[0]?.attempts.length, 1);
     });
@@ -174,39 +162,46 @@ describe('FlowRunner', () => {
 
   describe('runs', () => {
     it('stores the run when it starts and when it ends, with tags, input and outputs', async () => {
-      const f = flow('<flow name="stored"><tag name="team" value="data"/><param name="n" type="number"/><step key="double" command="Double"/></flow>');
+      const t = scrapmeFor({ name: 'stored', tags: { team: 'data' }, params: { n: { type: VALUE_TYPE.NUMBER } }, steps: [{ key: 'double', command: double }] });
 
-      const result = await t.scrapme.run(f, { n: 21 }, { runId: 'run-1' });
+      const result = await t.scrapme.run({ n: 21 }, { runId: 'run-1' });
 
-      assert.deepEqual(t.runs.events, ['started:run-1', `finished:run-1:${RUN_STATUS.SUCCEEDED}`]);
+      assert.deepEqual(t.runs.events, ['started:run-1', 'finished:run-1:' + RUN_STATUS.SUCCEEDED]);
       const doc = t.runs.only();
       assert.equal(doc._id, 'run:run-1');
       assert.deepEqual(doc.tags, { team: 'data' });
       assert.deepEqual(doc.input, { n: 21 });
       assert.equal(doc.steps[0]?.output, 42);
+      assert.equal(doc.steps[0]?.command, 'double');
       assert.equal(result.runId, 'run-1');
     });
 
     it('cuts long strings in stored outputs (HTML)', async () => {
-      await t.scrapme.run(flow('<flow name="long"><step key="html" command="Long"/></flow>'), {});
+      const t = oneStep({ command: new FunctionCommand('long', () => 'x'.repeat(10_000)) });
+
+      await t.scrapme.run();
 
       const stored = String(t.runs.only().steps[0]?.output);
       assert.ok(stored.length < 3_000);
       assert.ok(stored.endsWith('(+8000 chars)'));
     });
 
-    it('fails the step without retrying when its input refers to a missing value', async () => {
-      const f = flow('<flow name="missing"><step key="a" command="Double"/><step key="b" command="Greet"><input><field name="name" from="a.name"/></input></step></flow>');
-      const result = await t.scrapme.run(f, { n: 1 });
+    it('fails the step without retrying when its input refers to a missing value or its function throws', async () => {
+      const missing = scrapmeFor({ name: 'missing', params: { n: { type: VALUE_TYPE.NUMBER } }, steps: [{ key: 'a', command: double }, { key: 'b', command: GreetCommand, input: { name: { from: 'a.name' } } }] });
+      const throwing = scrapmeFor({ name: 'throwing', steps: [{ key: 'a', command: GreetCommand, input: { name: (s) => s.nope.name } }] });
 
-      assert.equal(result.status, RUN_STATUS.FAILED);
-      assert.equal(result.steps[1]?.attempts.length, 1);
-      assert.equal(result.error?.code, ERROR_CODE.MISSING_VALUE);
-      assert.equal(t.reporter.reports.length, 1);
+      const m = await missing.scrapme.run({ n: 1 });
+      const t = await throwing.scrapme.run();
+
+      assert.equal(m.steps[1]?.attempts.length, 1);
+      assert.equal(m.error?.code, ERROR_CODE.MISSING_VALUE);
+      assert.equal(t.steps[0]?.attempts.length, 1);
+      assert.equal(t.error?.name, 'TypeError');
+      assert.equal(missing.reporter.reports.length, 1);
     });
 
     it('runOrThrow throws FlowFailedError with the step error as cause', async () => {
-      await assert.rejects(t.scrapme.runOrThrow(flow('<flow name="throws"><step key="x" command="Permanent"/></flow>'), {}), (err: unknown) => {
+      await assert.rejects(oneStep({ command: permanent }).scrapme.runOrThrow(), (err: unknown) => {
         assert.ok(err instanceof FlowFailedError);
         assert.equal(err.step, 'x');
         assert.ok(err.cause instanceof PermanentError);

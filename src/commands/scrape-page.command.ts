@@ -2,7 +2,7 @@ import { inject, injectable } from 'inversify';
 import { RESULT_KIND, ScrapAnythingError, type ScrapAnythingClient, type ScrapeResult } from 'scrap-anything-client';
 import type { ScrapmeConfig } from '../config/config.models.js';
 import { TYPES } from '../di/types.js';
-import { PermanentError, isRetryable } from '../flow/flow-errors.js';
+import { FlowErrors, PermanentError } from '../flow/flow-errors.js';
 import { ERROR_CODE, type Command, type CommandContext, type CommandOptions } from '../flow/flow.models.js';
 import type { ScrapedPage, ScrapePageInput } from './commands.models.js';
 
@@ -56,7 +56,7 @@ export class ScrapePageCommand implements Command<ScrapePageInput, ScrapedPage> 
   }
 
   public isRetryable(error: unknown): boolean {
-    return error instanceof ScrapAnythingError ? error.retryable : isRetryable(error);
+    return error instanceof ScrapAnythingError ? error.retryable : FlowErrors.isRetryable(error);
   }
 
   /** Wait for the job; an abort of the attempt cancels it on the server (the next poll then ends the wait). */

@@ -58,18 +58,18 @@ export class FlowFailedError extends Error {
 }
 
 /**
- * A flow can't be used as written: invalid XML, unknown command, bad reference. Thrown when the flow is loaded
- * (or, for commands registered later, before the run starts) — never in the middle of a run.
+ * A flow can't be used as written: wrong shape, bad reference, duplicate key, not a command. Thrown by
+ * new Flow (so at import time of the `*.flow.ts` file) or Scrapme.create — never in the middle of a run.
  */
 export class FlowDefinitionError extends Error {
   public readonly retryable = false;
+  public readonly code = ERROR_CODE.FLOW_DEFINITION;
 
   public constructor(
     message: string,
-    public readonly source: string,
-    public readonly code: string = ERROR_CODE.FLOW_DEFINITION,
+    public readonly flow: string,
   ) {
-    super(`${source}: ${message}`);
+    super(`flow "${flow}": ${message}`);
     this.name = 'FlowDefinitionError';
   }
 }
@@ -88,30 +88,34 @@ export class FlowInputError extends Error {
   }
 }
 
-/**
- * Default retry decision: PermanentError and anything with `retryable === false` (e.g. client errors of
- * scrap-anything-client) are final, cancellations are final, everything else is retried.
- */
-export function isRetryable(error: unknown): boolean {
-  if (error instanceof FlowCancelledError || error instanceof PermanentError) return false;
-  if (error && typeof error === 'object' && 'retryable' in error && typeof error.retryable === 'boolean') return error.retryable;
-  if (error instanceof Error && error.name === 'AbortError') return false;
-  return true;
-}
+/** What scrapme needs to know about any error: retry it? how to store it? */
+export class FlowErrors {
+  private static readonly MAX_CAUSE_DEPTH = 3;
 
-/** JSON-safe form for storage and reports (follows `cause` 3 levels deep). */
-export function serializeError(error: unknown, depth = 0): SerializedError {
-  const MAX_CAUSE_DEPTH = 3;
-  if (!(error instanceof Error)) {
-    return { name: 'NonError', message: typeof error === 'string' ? error : (JSON.stringify(error) ?? String(error)), retryable: true };
+  /**
+   * Default retry decision: PermanentError and anything with `retryable === false` (e.g. client errors of
+   * scrap-anything-client) are final, cancellations are final, everything else is retried.
+   */
+  public static isRetryable(error: unknown): boolean {
+    if (error instanceof FlowCancelledError || error instanceof PermanentError) return false;
+    if (error && typeof error === 'object' && 'retryable' in error && typeof error.retryable === 'boolean') return error.retryable;
+    if (error instanceof Error && error.name === 'AbortError') return false;
+    return true;
   }
-  const code = (error as { code?: unknown }).code;
-  return {
-    name: error.name,
-    message: error.message,
-    ...(typeof code === 'string' || typeof code === 'number' ? { code: String(code) } : {}),
-    retryable: isRetryable(error),
-    ...(error.stack ? { stack: error.stack } : {}),
-    ...(error.cause !== undefined && depth < MAX_CAUSE_DEPTH ? { cause: serializeError(error.cause, depth + 1) } : {}),
-  };
+
+  /** JSON-safe form for storage and reports (follows `cause` 3 levels deep). */
+  public static serialize(error: unknown, depth = 0): SerializedError {
+    if (!(error instanceof Error)) {
+      return { name: 'NonError', message: typeof error === 'string' ? error : (JSON.stringify(error) ?? String(error)), retryable: true };
+    }
+    const code = (error as { code?: unknown }).code;
+    return {
+      name: error.name,
+      message: error.message,
+      ...(typeof code === 'string' || typeof code === 'number' ? { code: String(code) } : {}),
+      retryable: FlowErrors.isRetryable(error),
+      ...(error.stack ? { stack: error.stack } : {}),
+      ...(error.cause !== undefined && depth < FlowErrors.MAX_CAUSE_DEPTH ? { cause: FlowErrors.serialize(error.cause, depth + 1) } : {}),
+    };
+  }
 }

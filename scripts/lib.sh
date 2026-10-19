@@ -14,8 +14,8 @@ COUCHDB_DB=$(envval COUCHDB_DB scrapme)
 COUCHDB_RUNS_DB=$(envval COUCHDB_RUNS_DB scrapme_runs)
 MAIL_UI_URL=$(envval MAIL_UI_URL http://localhost:8025)
 SCRAP_ANYTHING_DIR=${SCRAP_ANYTHING_DIR:-../scrap-anything}
-# node: .env, the client from source (export condition "source"), TypeScript through tsx
-RUN_TS=(node --env-file-if-exists=.env --conditions=source --import tsx)
+# node: .env, TypeScript through tsx
+RUN_TS=(node --env-file-if-exists=.env --import tsx)
 
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; Y=$'\e[33m'; N=$'\e[0m'; else B=; G=; R=; Y=; N=; fi
 step() { echo; echo "${B}=== $*${N}"; }
@@ -54,9 +54,8 @@ ensure_node() {
 # npm install only when package.json / lock changed since the last install. scrapme has no long-running
 # process, so installing from a script is safe here.
 ensure_deps() {
-  [ -f "$SCRAP_ANYTHING_DIR/client/package.json" ] || { fail "scrap-anything-client not found in $SCRAP_ANYTHING_DIR/client (SCRAP_ANYTHING_DIR)"; exit 1; }
   if [ ! -d node_modules ] || [ package.json -nt node_modules/.package-lock.json ] || { [ -f package-lock.json ] && [ package-lock.json -nt node_modules/.package-lock.json ]; }; then
-    info "installing npm dependencies (scrap-anything-client is linked from $SCRAP_ANYTHING_DIR/client)..."
+    info "installing npm dependencies..."
     npm install --no-fund --no-audit || { fail "npm install failed"; exit 1; }
   fi
   ok "npm dependencies installed"

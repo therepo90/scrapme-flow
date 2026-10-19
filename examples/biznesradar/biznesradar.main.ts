@@ -1,14 +1,15 @@
 /**
  * Example: quarterly income statement of a company from biznesradar.pl → CouchDB → e-mail.
- * The steps are in biznesradar.flow.xml; this file only wires the module and prints the result.
+ * The steps are in biznesradar.flow.ts; this file runs it and prints the result.
  *   ./scripts/example.sh biznesradar [SYMBOL | URL] [--yearly]          (npm run example:biznesradar)
- *   node --env-file-if-exists=.env --conditions=source --import tsx examples/biznesradar/biznesradar.main.ts DOM-DEVELOPMENT
+ *   node --env-file-if-exists=.env --import tsx examples/biznesradar/biznesradar.main.ts DOM-DEVELOPMENT
  * Needs: scrap-anything running (SCRAP_ANYTHING_URL / SCRAP_ANYTHING_SECRET), CouchDB, Mailpit (./scripts/deps.sh).
  */
 import { parseArgs } from 'node:util';
+import { Container } from 'inversify';
 import { RUN_STATUS, Scrapme, type SavedDocument, type SentMail } from '../../src/index.js';
 import { REPORT_PERIODICITY, type BiznesradarInput, type IncomeStatement } from './biznesradar.models.js';
-import { BiznesradarModule } from './biznesradar.module.js';
+import { incomeStatementFlow } from './biznesradar.flow.js';
 import { BiznesradarUrls } from './biznesradar-urls.js';
 
 const DEFAULT_TARGET = 'DOM-DEVELOPMENT';
@@ -20,12 +21,12 @@ const symbol = BiznesradarUrls.symbolFrom(positionals[0] ?? DEFAULT_TARGET);
 const periodicity = values.yearly ? REPORT_PERIODICITY.YEARLY : REPORT_PERIODICITY.QUARTERLY;
 const input: BiznesradarInput = { symbol, url: BiznesradarUrls.incomeStatement(symbol, periodicity) };
 
-const scrapme = Scrapme.create({ commands: BiznesradarModule.COMMANDS, configure: BiznesradarModule.register });
-const flow = await scrapme.flow(BiznesradarModule.FLOW_FILE);
-console.log(`flow ${flow.name}: ${flow.describe()}`);
+// your app's container: the commands' services (IncomeStatementParser, IncomeStatementMail) need no bindings
+const scrapme = Scrapme.create({ container: new Container(), flow: incomeStatementFlow });
+console.log(`flow ${incomeStatementFlow.name}: ${incomeStatementFlow.describe()}`);
 console.log(`target: ${input.url}`);
 
-const result = await scrapme.run<{ report: IncomeStatement; saved: SavedDocument; mail: SentMail }>(flow, { ...input });
+const result = await scrapme.run<{ report: IncomeStatement; saved: SavedDocument; mail: SentMail }>({ ...input });
 
 console.log(`\nrun ${result.runId}: ${result.status.toUpperCase()} in ${(result.durationMs / 1000).toFixed(1)} s`);
 for (const step of result.steps) {
@@ -49,5 +50,4 @@ if (result.status === RUN_STATUS.SUCCEEDED) {
   if (result.reportEventId) console.log(`reported to LightyErrors: event ${result.reportEventId}`);
 }
 
-await scrapme.close();
 process.exit(result.status === RUN_STATUS.SUCCEEDED ? 0 : 1);

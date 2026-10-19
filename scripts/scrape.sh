@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Scrape anything: ./scripts/scrape.sh <url> [-s "css selector"]... [--out dir] [--json]
 # Goes through scrap-anything (real browser + proxy; it waits until the page - SPA or not - has rendered),
-# saves the HTML to out/, prints the selected elements. Runs the built-in flow src/flows/scrape.flow.xml.
+# saves the HTML to out/, prints the selected elements. Runs the built-in flow src/flows/scrape.flow.ts.
 . "$(dirname "$0")/lib.sh"
 ensure_node >/dev/null
 ensure_deps >/dev/null

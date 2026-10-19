@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { InMemoryCouch } from '../testing/fakes.ts';
-import { testConfig } from '../testing/test-config.ts';
+import { TestConfig } from '../testing/test-config.ts';
 import { CouchDocumentStore } from './couch-document-store.ts';
 
 describe('CouchDocumentStore', () => {
-  const config = testConfig({ COUCHDB_DB: 'results' });
+  const config = TestConfig.create({ COUCHDB_DB: 'results' });
 
   describe('save', () => {
     it('upserts into COUCHDB_DB under the given id, with savedAt, ignoring _id/_rev of the document', async () => {

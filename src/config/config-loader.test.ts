@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { parseEnv } from 'node:util';
 import { LOG_LEVEL } from '../logging/logger.models.ts';
 import { ConfigError, ConfigLoader } from './config-loader.ts';
-import { envSchema } from './config.schema.ts';
+import { ConfigSchema } from './config.schema.ts';
 
 const ENV_EXAMPLE = new URL('../../.env.example', import.meta.url);
 
@@ -63,7 +63,7 @@ describe('ConfigLoader', () => {
     it('documents every setting of the schema and nothing else', async () => {
       const documented = Object.keys(parseEnv(await readFile(ENV_EXAMPLE, 'utf8'))).sort();
 
-      assert.deepEqual(documented, Object.keys(envSchema.shape).sort());
+      assert.deepEqual(documented, Object.keys(ConfigSchema.env.shape).sort());
     });
 
     it('shows the defaults (loading it gives the same config as loading nothing)', async () => {

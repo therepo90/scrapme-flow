@@ -1,88 +1,90 @@
-# Flow XML
+# Flows
 
-A flow is an XML file `<name>.flow.xml` next to the code that runs it. The steps live only here — TypeScript holds
-the commands (classes) and the code that loads and runs the flow. Read by `FlowXmlParser` (cheerio in XML mode),
-checked before anything runs.
+A flow is a TypeScript file `<name>.flow.ts` that exports `new Flow({...})`: JSON-like configuration plus the command
+classes the steps run. No JSON or XML files and no template syntax — where a value must be computed, a field is a
+plain JS function of the state.
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<flow name="titles">
-  <description>Collect the h2 titles of a page, store them, mail them.</description>
-  <tag name="team" value="data"/>
+```ts
+// titles.flow.ts
+import { Flow, SaveDocumentCommand, ScrapePageCommand, VALUE_TYPE } from 'scrapme';
+import { ParseTitlesCommand } from './parse-titles.command.js';
 
-  <param name="url" required="true"/>
-  <param name="maxTitles" type="number" default="20"/>
-
-  <step key="page" command="ScrapePage">
-    <input><field name="url" from="url"/></input>
-  </step>
-  <step key="titles" command="ParseTitles" retries="0"/>              <!-- no <input>: gets the whole state -->
-  <step key="saved" command="SaveDocument" retries="4" timeoutMs="30000">
-    <input>
-      <field name="id" template="titles:{url}"/>
-      <field name="document.titles" from="titles"/>
-      <field name="document.type" value="titles"/>
-    </input>
-  </step>
-  <step key="message" command="ComposeTitlesMail" retries="0"/>      <!-- your command: returns { subject, text } -->
-  <step key="mail" command="SendMail"><input from="message"/></step>
-</flow>
+export const titlesFlow = new Flow({
+  name: 'titles',
+  description: 'Collect the h2 titles of a page and store them.',
+  tags: { team: 'data' },
+  params: {
+    url: { required: true },
+    maxTitles: { type: VALUE_TYPE.NUMBER, default: 20 },
+  },
+  steps: [
+    { key: 'page', command: ScrapePageCommand, input: { url: { from: 'url' } } },
+    { command: ParseTitlesCommand, retries: 0, inputFrom: 'page' },        // key: 'ParseTitlesCommand'
+    {
+      key: 'saved',
+      command: SaveDocumentCommand,
+      retries: 4,
+      timeoutMs: 30_000,
+      input: {
+        id: (s) => 'titles:' + s.url,
+        'document.titles': { from: 'ParseTitlesCommand' },
+        'document.type': { value: 'titles' },
+      },
+    },
+  ],
+});
 ```
 
-## Elements
+Run it from any app — scrapme gets the app's container and the flow, the commands get the app's services:
 
-| element | in | attributes | meaning |
-|---|---|---|---|
-| `<flow>` | root | `name` (required) | one per file; `xmlns…` attributes are allowed and ignored |
-| `<description>` | flow, step | — | free text for people and tools, ignored by the runner |
-| `<tag>` | flow | `name`, `value` | stored with every run, sent as tags with error reports |
-| `<param>` | flow, before the steps | `name`, `required="true"`, `type`, `default` | a value the caller passes into the run |
-| `<step>` | flow | `key`, `command`, `retries`, `timeoutMs`, `retryDelayMs`, `maxRetryDelayMs` | runs one registered command; its output goes into the state under `key` |
-| `<input>` | step (at most one) | `from` | what the command gets (below) |
-| `<field>` | input | `name`, one of `from` / `value` / `template`, `type` (with value), `optional="true"` (with from) | one property of the input |
+```ts
+const scrapme = Scrapme.create({ container: appContainer, flow: titlesFlow });
+const result = await scrapme.run({ url: 'https://example.com' });
+```
 
-`type` is `string` (default), `number`, `boolean` or `json`. Param and step names: letters, digits, `_` and `-`, not
-starting with a digit or `-`. Unknown elements or attributes, stray text, duplicate keys and bad numbers are errors.
+## The config
 
-## The state and the input of a step
+| property | meaning |
+|---|---|
+| `name` | required; in logs, stored runs and error reports |
+| `description` | for people |
+| `tags` | `{ name: value }` stored with every run, sent as tags with error reports |
+| `params` | `{ name: { required?, type?, default?, description? } }` — the run input; `type` is a `VALUE_TYPE`: `STRING` (default), `NUMBER`, `BOOLEAN` or `JSON` (anything) |
+| `steps` | at least one, run in order |
 
-The **state** is the run input (with param defaults filled in) plus the output of every step so far, by step key.
-A step's input:
+A step:
 
-- **no `<input>`** — the whole state;
-- **`<input from="report"/>`** — that one value;
-- **`<input>` with `<field>`s** — a new object (a copy of `from`'s object first, when `from` is given) with each field
-  set in order. `name` may be a dotted path (`document.type`, `headers.Accept-Language`) — the objects on the way are
-  created or copied, never changed in the state.
+| property | meaning |
+|---|---|
+| `command` | a command class (`@injectable()`, created by scrapme, dependencies from your container) or a command object (`new FunctionCommand(...)`) |
+| `key` | optional: the name its output is stored under in the state. Default: the command's class name. Letters, digits, `_` and `-` |
+| `inputFrom` | the input is this value of the state (`'page'`, `'report.periods'`) |
+| `input` | the input is an object with these properties (below); with `inputFrom` too: a copy of that object plus these |
+| `retries`, `timeoutMs`, `retryDelayMs`, `maxRetryDelayMs` | override the command's `options` and the `FLOW_*` settings |
+| `description` | for people |
 
-A field's value:
+Neither `inputFrom` nor `input` = the step gets the whole state. The same command twice needs a `key` on each step.
 
-- `from="page.finalUrl"` — a value from the state (dotted path, plain property access). Missing → the step fails
-  with `PermanentError` `MISSING_VALUE` (not retried). `optional="true"` leaves the field out instead.
-- `value="pl-PL"` — a literal, converted by `type` (`value='{"a":1}' type="json"`).
-- `template="doc:{report.symbol}:{report.periodicity}"` — text with `{path}` placeholders (`{{` / `}}` = a literal brace).
+An `input` property's name may be a dotted path (`'headers.Accept-Language'`, `'document.type'`) — the objects on the
+way are created or copied, never changed in the state. Its value is one of:
 
-Every path must start with a `<param>` or an **earlier** step's key — checked when the flow is loaded, with file and line
-in the error.
+- `{ from: 'page.finalUrl' }` — a value from the state (plain property access). Missing → the step fails with
+  `PermanentError` `MISSING_VALUE` (not retried); `{ from, optional: true }` leaves the property out instead.
+- `{ value: 'pl-PL' }` — a literal (any JSON-like value).
+- `(s) => 'doc:' + s.report.symbol` — computed from the state in plain JS. If it throws, the step fails (not retried).
+
+## The state
+
+The run input (with param defaults filled in) plus the output of every step so far, by step key. Every `from` /
+`inputFrom` path must start with a param or an **earlier** step's key.
+
+## Checked when
+
+- `new Flow({...})` checks the config when the `*.flow.ts` file is imported: shape (zod — unknown properties are
+  errors), unique keys, `from` references, that every `command` has an `execute` method → `FlowDefinitionError`.
+  `Scrapme.create({ flow })` also takes a plain config and checks it the same way.
+- `scrapme.run()` checks the input against `params` before anything runs (required, types) → `FlowInputError`.
 
 ## Retries and timeouts
 
-Step attributes > the command's own `options` > `FLOW_*` settings (`.env`). `retries` = attempts after the first one.
-
-## Loading and running
-
-```ts
-const scrapme = Scrapme.create({ commands: { ParseTitles: ParseTitlesCommand } });  // names used in command="…"
-const flow = await scrapme.flow(new URL('./titles.flow.xml', import.meta.url));     // FlowDefinitionError if invalid
-const result = await scrapme.run(flow, { url: 'https://example.com' });               // FlowInputError if params don't fit
-```
-
-Built-in commands: `ScrapePage`, `SaveDocument`, `SendMail` (`BUILTIN_COMMAND`). A `command="…"` that isn't registered
-fails when the flow is loaded (`UNKNOWN_COMMAND`).
-
-## Build
-
-`tsc` doesn't copy XML, so `npm run build` runs `build/copy-flows.main.ts` after it: every `src/**/*.flow.xml` and
-`examples/**/*.flow.xml` lands at the same relative place in `dist/`. Locate flows with
-`new URL('./x.flow.xml', import.meta.url)` and they are found from source (tsx) and from `dist/` alike. The self
-test checks the built files are there and runs the built retry demo.
+Step settings > the command's own `options` > `FLOW_*` settings (`.env`). `retries` = attempts after the first one.

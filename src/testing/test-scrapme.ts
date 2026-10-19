@@ -1,51 +1,39 @@
 import type { Container } from 'inversify';
 import { TYPES } from '../di/types.js';
-import type { CommandMap } from '../flow/flow.models.js';
+import type { Flow } from '../flow/flow.js';
+import type { FlowConfig } from '../flow/flow.models.js';
 import { Scrapme } from '../scrapme.js';
 import { FakeMailer, InMemoryDocumentStore, InMemoryFlowRunStore, RecordingErrorReporter } from './fakes.js';
-import { testConfig } from './test-config.js';
-
-export interface TestScrapme {
-  scrapme: Scrapme;
-  reporter: RecordingErrorReporter;
-  runs: InMemoryFlowRunStore;
-  documents: InMemoryDocumentStore;
-  mailer: FakeMailer;
-}
+import { TestConfig } from './test-config.js';
 
 export interface TestScrapmeOptions {
-  /** Env-style config overrides (testConfig). */
+  /** Env-style config overrides (TestConfig). */
   env?: Record<string, string>;
-  commands?: CommandMap;
-  configure?: (c: Container) => void;
+  /** The "app's" container (its services are what commands inject). */
+  container?: Container;
 }
 
 /**
- * A real Scrapme (real container, runner, executor, commands) with every external service replaced by a fake.
- * The scrap-anything client stays real — point SCRAP_ANYTHING_URL at a FakeScrapAnything when a test scrapes.
+ * A real Scrapme for one flow (real container, runner, executor, commands) with every external service replaced
+ * by a fake. The scrap-anything client stays real — point SCRAP_ANYTHING_URL at a FakeScrapAnything.
  */
-export function createTestScrapme(options: TestScrapmeOptions = {}): TestScrapme {
-  const fakes = {
-    reporter: new RecordingErrorReporter(),
-    runs: new InMemoryFlowRunStore(),
-    documents: new InMemoryDocumentStore(),
-    mailer: new FakeMailer(),
-  };
-  const scrapme = Scrapme.create({
-    config: testConfig(options.env),
-    ...(options.commands ? { commands: options.commands } : {}),
-    configure: (c) => {
-      c.rebindSync(TYPES.ErrorReporter).toConstantValue(fakes.reporter);
-      c.rebindSync(TYPES.FlowRunStore).toConstantValue(fakes.runs);
-      c.rebindSync(TYPES.DocumentStore).toConstantValue(fakes.documents);
-      c.rebindSync(TYPES.Mailer).toConstantValue(fakes.mailer);
-      options.configure?.(c);
-    },
-  });
-  return { scrapme, ...fakes };
-}
+export class TestScrapme {
+  public readonly reporter = new RecordingErrorReporter();
+  public readonly runs = new InMemoryFlowRunStore();
+  public readonly documents = new InMemoryDocumentStore();
+  public readonly mailer = new FakeMailer();
+  public readonly scrapme: Scrapme;
 
-/** A minimal flow XML: `<flow name><param…/><step key command/>…</flow>` from short specs. */
-export function flowXml(name: string, steps: readonly string[], params: readonly string[] = []): string {
-  return `<flow name="${name}">${params.join('')}${steps.join('')}</flow>`;
+  private constructor(flow: Flow | FlowConfig, options: TestScrapmeOptions) {
+    this.scrapme = Scrapme.create({ flow, config: TestConfig.create(options.env), ...(options.container ? { container: options.container } : {}) });
+    const c = this.scrapme.container;
+    c.rebindSync(TYPES.ErrorReporter).toConstantValue(this.reporter);
+    c.rebindSync(TYPES.FlowRunStore).toConstantValue(this.runs);
+    c.rebindSync(TYPES.DocumentStore).toConstantValue(this.documents);
+    c.rebindSync(TYPES.Mailer).toConstantValue(this.mailer);
+  }
+
+  public static create(flow: Flow | FlowConfig, options: TestScrapmeOptions = {}): TestScrapme {
+    return new TestScrapme(flow, options);
+  }
 }

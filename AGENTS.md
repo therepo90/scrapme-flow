@@ -13,8 +13,13 @@ Part 2 is specific to **scrapme**.
 - Dev runs TypeScript directly with **tsx** (no build step); `tsc` builds `dist/` only for images/deploys.
 
 ## Code structure
-- **OOP.** Services are classes. Use TypeScript `private` / `public` / `readonly` (parameter properties are fine) —
-  never JavaScript `#private` fields.
+- **OOP, everywhere.** Everything is a class: services, value objects (`new Flow({...})`), and helpers too — a pure
+  helper is a `static` method of a small class (`Text.normalizeSpace`, `Urls.withoutTrailingSlash`), never an exported
+  free function, a `const x = () => …` helper or an object of functions. Use TypeScript `private` / `public` /
+  `readonly` (parameter properties are fine) — never JavaScript `#private` fields. Entry points (`*.main.ts`) are the
+  only top-level scripts.
+- **No string mini-languages.** Don't invent template syntaxes (`"id:{report.symbol}"`) or expression strings —
+  compute values in plain TypeScript (`(s) => 'id:' + s.report.symbol`).
 - **Dependency injection with inversify.** Services are `@injectable()`, dependencies come through the constructor with
   `@inject(TYPES.X)` (tokens in one `types.ts`, wiring in one composition root). No hand-made singletons, no `new` of
   services inside business code. Constructors have **no side effects** (no I/O, timers, connections) — do that in
@@ -73,11 +78,12 @@ Part 2 is specific to **scrapme**.
 - **`node:test` + `node:assert/strict`**, run through tsx. No Jest/Vitest/Mocha/Sinon — the standard library is enough
   (`describe`/`it`, `before`/`after`, `mock.fn`, `mock.timers`).
 - **Next to the code.** Every class with logic has its test in the **same folder, same name + `.test.ts`**:
-  `examples/biznesradar/income-statement.parser.ts` → `examples/biznesradar/income-statement.parser.test.ts`.
-  No separate `test/` tree. Pure data files (`*.models.ts`, tokens, re-exporting `index.ts`) need no test.
+  `src/flow/flow-validator.ts` → `src/flow/flow-validator.test.ts`. No separate `test/` tree.
+  **`examples/` have no test files** — they are documentation to read and run, not code to maintain.
+  Pure data files (`*.models.ts`, tokens, re-exporting `index.ts`) need no test.
 - **Easy to run:** `npm test` runs everything; one file: `npm run test:file -- path/to/thing.test.ts`
   (also `node --import tsx --test path/to/thing.test.ts`). Tests never need docker, the internet or `.env`.
-- **Shared helpers** (fakes, builders, `testConfig()`) live in `src/testing/` — test code, excluded from the build.
+- **Shared helpers** (fakes, builders, `TestConfig.create()`) live in `src/testing/` — test code, excluded from the build.
   **Fixtures** (real captured responses, trimmed) live next to the code that parses them in `fixtures/` with a
   `README.md` saying source URL, capture date and what was trimmed. Never edit fixture values by hand.
 - **Levels:** *unit* (one class, fakes for its dependencies, milliseconds) is the default; *integration* (several real
@@ -95,9 +101,9 @@ Part 2 is specific to **scrapme**.
   `mock.fn()` only for callbacks. Never monkey-patch modules or globals.
 - **Deterministic:** no real waits over ~50 ms — every delay/timeout/poll interval is configurable, tests pass 1–20 ms
   (or use `mock.timers`); no order dependence (fresh state in `beforeEach`); random ports; close servers and clear
-  timers in `after`. Config comes from `testConfig()` (zod defaults + overrides), never from `.env`.
-- **What gets a test:** every new class with logic → its `.test.ts` next to it; every new public behaviour
-  (endpoint, command, flow, client method) → at least one integration test; every bug fix starts with a failing test.
+  timers in `after`. Config comes from `TestConfig.create()` (zod defaults + overrides), never from `.env`.
+- **What gets a test:** every new class with logic in `src/` → its `.test.ts` next to it; every new public behaviour
+  (endpoint, command, client method) → at least one integration test; every bug fix starts with a failing test.
   Parsers are tested on a real captured fixture plus an "unexpected markup" case. `.env.example` is checked by a test
   against the config schema (every setting documented, nothing stale).
 - No secrets and no real external sites in tests.
@@ -121,49 +127,50 @@ Part 2 is specific to **scrapme**.
 
 ## What it is
 
-A **library** for building scraping flows from commands (command pattern + inversify DI). A **flow** is an ordered
-list of **steps** defined in an **XML file** (`*.flow.xml`, format: `docs/FLOWS.md`); each step runs one **command** —
-an `@injectable()` class registered under a name, whose dependencies come through the constructor. A step's input is
-built from the **state** (the run input plus the outputs of all previous steps, by step key) as its `<input>` says;
-its output is added to the state. Every attempt has a **timeout**, failing attempts are **retried** with backoff while
-the error is retryable, every failed attempt is **stored** in CouchDB, and a step that finally fails is **reported** to
-LightyErrors (sentry-clone) and ends the run. Pages are rendered by **scrap-anything** through its client library
-(`../scrap-anything/client`): `createJob` + `collect` — the server always waits until the page (SPA or not) has
-rendered, there is nothing to tune per page.
+A **library** for running scraping flows of commands (command pattern + inversify DI) from any app. A **flow** is a
+TypeScript file `*.flow.ts` exporting `new Flow({ name, params, steps })` — JSON-like configuration plus the
+command classes (format: `docs/FLOWS.md`). The app passes **its own container and the flow**:
+`Scrapme.create({ container, flow })`, then `scrapme.run(input)`. scrapme's container is a child of the app's, with `autobind` — commands are
+created without bindings and their `@inject(SomeService)` finds the app's services. A step's input is built from the
+**state** (the run input plus the outputs of all previous steps, by step key) as the step's `inputFrom` / `input`
+say; its output is added to the state. Every attempt has a **timeout**, failing attempts are **retried** with backoff
+while the error is retryable, every failed attempt is **stored** in CouchDB, and a step that finally fails is
+**reported** to LightyErrors (sentry-clone) and ends the run. Pages are rendered by **scrap-anything** through
+`scrap-anything-client` (npm): `createJob` + `collect` — the server always waits until the page has rendered.
 
 ```
-x.flow.xml ─▶ FlowXmlParser (cheerio xml + zod) ─▶ Flow ─▶ CommandRegistry.check ─▶ FlowRunner.run(flow, input)
-                                                                                     │ FlowParams: required/types/defaults
-Scrapme.create({ commands }) ─▶ ContainerBuilder (inversify, autobind)              │ for each <step>:
-  ScrapePage   ─▶ scrap-anything-client (createJob + collect)                        │   StepInputBuilder: <input>/<field>s
-  YourCommand  ─▶ cheerio …                                                          │   CommandResolver: name ─▶ class ─▶ container
-  SaveDocument ─▶ CouchDB scrapme                                                    │   CommandExecutor: timeout + retries
-  SendMail     ─▶ SMTP (Mailpit)                                                     │     ├─ failed attempt ─▶ FlowRunStore (scrapme_runs)
-                                                                                     │     └─ final failure  ─▶ ErrorReporter (Lighty) + flush
-                                                                                     └─ run doc: started / finished
+app container ◀─parent── scrapme container (autobind) ──▶ FlowRunner.run(flow, input)
+  your services                                             │ FlowParams: required / types / defaults
+                                                            │ for each step:
+x.flow.ts: new Flow({…}) ─▶ FlowValidator                    │   StepInputBuilder: inputFrom / input fields
+  steps: [{ command: SomeCommand, input }]                  │   CommandResolver: class ─▶ container.get (autobind)
+                                                            │   CommandExecutor: timeout + retries
+  ScrapePageCommand ─▶ scrap-anything-client                │     ├─ failed attempt ─▶ FlowRunStore (scrapme_runs)
+  SaveDocumentCommand ─▶ CouchDB · SendMailCommand ─▶ SMTP  │     └─ final failure  ─▶ ErrorReporter (Lighty) + flush
+                                                            └─ run doc: started / finished
 ```
 
 Decisions and reasons: `docs/adr/` — read the index before larger changes.
 
 ## Stack
-Node 26 · TypeScript · inversify 7 · zod 4 · got (CouchDB) · nodemailer · cheerio (HTML and the flow XML) ·
-lighty-errors-client · scrap-anything-client (`file:../scrap-anything/client`, read from source via the `source` export
-condition) · tsx · node:test. Dependencies in docker: Mailpit (and CouchDB only when none is running — scrap-anything's
-is reused).
+Node 26 · TypeScript · inversify 7 + reflect-metadata (peer dependencies: the app and scrapme share one copy) · zod 4 ·
+got (CouchDB) · nodemailer · cheerio · lighty-errors-client · scrap-anything-client (npm) · tsx · node:test.
+Dependencies in docker: Mailpit (and CouchDB only when none is running — scrap-anything's is reused).
 
 ## Commands
 
 ```bash
 nvm use
 ./scripts/deps.sh                   # 1) CouchDB, Mailpit (reuse or start), scrap-anything + secret, LightyErrors  (npm run deps:up)
+./scripts/example.sh hello [NAME]   # the smallest flow: one command printing a greeting                 (npm run example:hello)
 ./scripts/scrape.sh <url> [-s css]  # scrape anything: HTML to out/, selected elements printed            (npm run scrape -- …)
-./scripts/example.sh biznesradar [SYMBOL|URL] [--yearly]   # the example flow: scrape → cheerio → CouchDB → mail
+./scripts/example.sh biznesradar [SYMBOL|URL] [--yearly]   # scrape → cheerio → CouchDB → mail
 ./scripts/example.sh retry-demo [--fail]                    # retries / timeouts / reports, no website needed
-npm test                            # every *.test.ts (src, examples, build) - no docker, internet or .env
-npm run test:file -- src/flow/flow-xml-parser.test.ts      # one file
+npm test                            # every src/**/*.test.ts - no docker, internet or .env (examples have no tests)
+npm run test:file -- src/flow/flow-validator.test.ts       # one file
 npm run test:integration            # only *.integration.test.ts
 npm run typecheck
-npm run build                       # dist/: tsc + every *.flow.xml copied next to the code (builds the client first)
+npm run build                       # dist/ (library + examples; flows are .ts, so they are in it)
 ./selftest.sh                       # all of the above, narrated, log in selftest.log                    (npm run selftest)
 ```
 
@@ -174,76 +181,80 @@ Mailpit `http://localhost:8025` · scrap-anything `http://localhost:3000/dashboa
 
 ```
 src/
-  index.ts                     public API (everything users import) + inject/injectable re-exported
-  scrapme.ts                   Scrapme facade: create({ env | config, commands, configure }), flow(file),
-                               flowFromXml, run, runOrThrow, scrape (built-in flow), close
-  flows/scrape.flow.xml        the built-in flow behind Scrapme.scrape()
+  index.ts                     public API + inject/injectable re-exported
+  scrapme.ts                   Scrapme: create({ container, flow, env | config }), run, runOrThrow (nothing to close)
+  flows/scrape.flow.ts         scrapeFlow: one page through scrap-anything (state.page)
   config/                      config.models.ts, config.schema.ts (zod), config-loader.ts, dsn-check.ts
-  di/                          types.ts (TYPES tokens), container.ts (ContainerBuilder: singletons, autobind, built-in commands)
-  flow/                        flow.models.ts (constants RUN_STATUS, STEP_STATUS, ATTEMPT_OUTCOME, ERROR_CODE, VALUE_TYPE;
-                               Command, CommandContext, FlowDefinition, reports), flow.ts (Flow, Commands.from),
-                               flow-xml-parser.ts (+ flow-xml.models.ts), flow-loader.ts (files), flow-params.ts,
-                               step-input-builder.ts, state-path.ts, template.ts, command-registry.ts,
-                               command-resolver.ts, command-executor.ts, retry-policy.ts, flow-runner.ts, flow-errors.ts
-  commands/                    ScrapePage, SaveDocument, SendMail (+ commands.models.ts: BUILTIN_COMMAND, inputs)
+  di/                          types.ts (TYPES of scrapme's services), container.ts (child of the app container, autobind)
+  flow/                        flow.models.ts (RUN_STATUS, STEP_STATUS, ATTEMPT_OUTCOME, ERROR_CODE, VALUE_TYPE; FlowConfig,
+                               Command, CommandContext, reports), flow.ts (Flow, FunctionCommand), flow-validator.ts,
+                               flow-params.ts, step-input-builder.ts, state-path.ts, command-resolver.ts,
+                               command-executor.ts, retry-policy.ts, flow-runner.ts, flow-errors.ts (+ FlowErrors)
+  commands/                    ScrapePageCommand, SaveDocumentCommand, SendMailCommand (+ commands.models.ts)
   reporting/                   ErrorReporter: LightyErrorReporter (LIGHTY_DSN) | LogErrorReporter
-  storage/                     CouchConnection → CouchDatabase (got), CouchDocumentStore, CouchFlowRunStore | Noop,
-                               run-doc-ids.ts, storage.models.ts (DOC_TYPE, CREATE_RESULT, interfaces)
+  storage/                     CouchConnection → CouchDatabase (got), CouchDocumentStore, CouchFlowRunStore | Noop
   mail/                        Mailer: SmtpMailer (nodemailer)
-  logging/ util/               Logger (JSON lines, LogSink), preview, sleep/withTimeout, normalizeSpace, withoutTrailingSlash
-  testing/                     test helpers (not built): testConfig, createTestScrapme, testContext, fakes.ts,
+  logging/ util/               Logger (JSON lines, LogSink), Preview, Timing (sleep/withTimeout), Text, Urls
+  testing/                     test helpers (not built): TestConfig, TestScrapme, TestContext, fakes,
                                FakeScrapAnything, FakeCouchDb, FakeSmtpServer, FakeLighty
   **/*.test.ts                 next to the class they test
 examples/
-  biznesradar/                 biznesradar.flow.xml, biznesradar.module.ts (FLOW_FILE, COMMANDS, services), models,
-                               IncomeStatementParser (cheerio), ParseIncomeStatement + ComposeIncomeStatementMail
-                               commands, IncomeStatementMail, BiznesradarUrls, biznesradar.main.ts, fixtures/
+  hello/                       hello.flow.ts, PrintMessageCommand, ConsolePrinter (an app service), hello.main.ts
+  biznesradar/                 biznesradar.flow.ts, IncomeStatementParser (cheerio), ParseIncomeStatement +
+                               ComposeIncomeStatementMail commands, IncomeStatementMail, BiznesradarUrls, main
+  (no tests in examples/)
+  retry-demo/                  retry-demo.flow.ts, retry-demo.commands.ts, retry-demo.main.ts
   quick-scrape/                quick-scrape.main.ts (scripts/scrape.sh)
-  retry-demo/                  retry-demo.flow.xml, retry-demo.module.ts, retry-demo.commands.ts, retry-demo.main.ts
-build/                         copy-flows.main.ts + FlowXmlCopier (npm run build copies *.flow.xml into dist/)
 scripts/                       lib.sh, deps.sh, scrape.sh, example.sh · selftest.sh · docker-compose.yml
-docs/                          FLOWS.md (the XML format), adr/
+docs/                          FLOWS.md (the flow format), adr/
 ```
 
-## Writing a command and using it in a flow
+## Writing a command and a flow
 
 ```ts
 @injectable()
 export class FetchRatesCommand implements Command<{ currency: string }, Rates> {
-  public readonly options = { retries: 3, timeoutMs: 20_000 };           // defaults; the <step> may override
-  public constructor(@inject(MY_TYPES.RatesApi) private readonly api: RatesApi) {}
+  public readonly options = { retries: 3, timeoutMs: 20_000 };           // defaults; the step may override
+  public constructor(@inject(RatesApi) private readonly api: RatesApi) {} // a class from the app (or bound there)
   public async execute(input: { currency: string }, ctx: CommandContext): Promise<Rates> {
     ctx.logger.info('fetching', { currency: input.currency });          // run/flow/step/attempt already set
     return this.api.get(input.currency, { signal: ctx.signal });         // honour ctx.signal (timeout / cancel)
   }
   public isRetryable(err: unknown) { return !(err instanceof RatesApiAuthError); } // optional
 }
+
+// rates.flow.ts
+export const ratesFlow = new Flow({
+  name: 'rates',
+  params: { currency: { required: true } },
+  steps: [{ key: 'rates', command: FetchRatesCommand, retries: 5, input: { currency: { from: 'currency' } } }],
+});
+
+// the app
+const rates = await Scrapme.create({ container: appContainer, flow: ratesFlow }).runOrThrow({ currency: 'EUR' });
 ```
-```xml
-<step key="rates" command="FetchRates" retries="5"><input><field name="currency" from="currency"/></input></step>
-```
-Register it: `Scrapme.create({ commands: { FetchRates: FetchRatesCommand }, configure: (c) => c.bind(MY_TYPES.RatesApi).to(RatesApi) })`
-(keep names in an `as const` object, see `BIZNESRADAR_COMMAND`). Throw `PermanentError` (with a code constant) for
-what a retry cannot fix. Add `fetch-rates.command.test.ts` next to it.
+`key` is optional (default: the command's class name). Throw `PermanentError` (with a code constant) for what a retry
+cannot fix. A command in `src/` gets its `.test.ts` next to it.
 
 ## Invariants — keep these true
 1. **Library, not app.** No process hooks, no console patching, no `process.exit` in `src/` (the Lighty client is never
    `install()`ed; FlowRunner flushes it after a failed run, `Scrapme.close()` closes it). Entry points live in `examples/`.
-2. **Steps are defined in `*.flow.xml` only**, next to the code that loads them with
-   `new URL('./x.flow.xml', import.meta.url)`. No step lists in TypeScript; no lambdas in flows (logic goes into a command).
-   Every new flow file is copied by the build (anything matching `*.flow.xml` under `src/` or `examples/`).
-3. **Fail before running:** invalid XML / unknown element or attribute / bad reference / duplicate key → `FlowDefinitionError`
-   when loading (file:line); unknown command → `UNKNOWN_COMMAND` when loading and before a run; input not matching the
-   `<param>`s → `FlowInputError` before anything is stored.
-4. **Commands are registered by name and resolved from the container** (`autobind`), never `new`-ed by the runner;
-   stateless singletons — per-run data goes through input/ctx, never instance fields.
+2. **Flows are `*.flow.ts` files exporting `new Flow({...})`** — configuration plus, where a value must be computed,
+   a small field function in plain JS (`id: (s) => 'doc:' + s.report.symbol`). No template syntax, no XML/JSON flow
+   files, nothing loaded from disk at runtime. Real logic belongs in a command. **One Scrapme per flow:**
+   `Scrapme.create({ container, flow })`, then `run(input)` / `runOrThrow(input)`. Nothing to close (error reports are
+   flushed after a failed run; the Lighty client's timer is unref'd; SMTP/HTTP connect per use).
+3. **Commands bind nothing.** They are `@injectable()` classes with `@inject(SomeClass)` (or an app token); scrapme's
+   container is a child of the app's with `autobind`. No modules, no registration step. Stateless singletons —
+   per-run data goes through input/ctx, never instance fields.
+4. **Fail before running:** an invalid config → `FlowDefinitionError` from `new Flow` (import time) or from
+   `Scrapme.create` for plain configs; input not matching `params` → `FlowInputError` before anything is stored.
 5. **State is append-only:** a step key can't repeat or equal a param; a step gets a frozen copy of the state in
    `ctx.state`; inputs are built as copies (StatePath never mutates).
-6. **Precedence of retry/timeout settings:** `<step>` attributes > `command.options` > `FLOW_*`. Every attempt gets its
+6. **Precedence of retry/timeout settings:** step settings > `command.options` > `FLOW_*`. Every attempt gets its
    own AbortSignal; on timeout the attempt fails with `CommandTimeoutError` even if the command ignores the signal.
 7. **Retry decision:** `command.isRetryable` or `isRetryable()` (PermanentError / `retryable: false` / cancellation are
-   final; scrap-anything-client errors carry `retryable`). A missing input value (`MISSING_VALUE`) or an unresolvable
-   command fails at once.
+   final; scrap-anything-client errors carry `retryable`). A missing input value (`MISSING_VALUE`) fails at once.
 8. **Errors:** every failed attempt → one `error:<run>:<step>:<attempt>` doc (create-only); a final failure → exactly one
    `ErrorReporter.report` per run; the run doc (`run:<id>`) is written at start and end. Storage/reporting problems are
    logged and never fail a flow.
@@ -252,15 +263,15 @@ what a retry cannot fix. Add `fetch-rates.command.test.ts` next to it.
     the step timeout (`SCRAPE_STEP_TIMEOUT_MS`) is longer than the client wait (`SCRAP_ANYTHING_WAIT_TIMEOUT_MS`,
     zod-enforced) and an aborted attempt cancels its job on the server.
 11. **No literals for states and codes** — compare with `RUN_STATUS`, `STEP_STATUS`, `ATTEMPT_OUTCOME`, `ERROR_CODE`,
-    `DOC_TYPE`, `JOB_STATUS`/`RESULT_KIND` (client), the example's `BIZNESRADAR_*` (Part 1, Code structure).
+    `VALUE_TYPE`, `DOC_TYPE`, `JOB_STATUS`/`RESULT_KIND` (client), the example's `BIZNESRADAR_*` (Part 1).
 12. **Relative imports in `src/`, `examples/` use `.js`** (scrapme is a library; its `.d.ts` must work for consumers) —
-    tests and `build/` may use `.ts`. Run TypeScript with `node --conditions=source --import tsx` (`RUN_TS` in lib.sh).
+    tests may use `.ts`. Run TypeScript with `node --import tsx` (`RUN_TS` in lib.sh).
 
 ## Checks specific to this project
-- `./selftest.sh` ends with `✔ self test succeeded` (it also checks `dist/` has every flow XML and runs the built demo).
-- Touched `flow/`? The parser, input builder, params and runner tests cover the XML format, references, state, DI,
-  retries, timeouts, cancellation, storage and reports. New XML feature → `docs/FLOWS.md` + parser test.
-- Touched a parser? Capture a fresh fixture if the site changed (`fixtures/README.md` next to it), keep the
-  "unexpected markup" tests.
+- `./selftest.sh` ends with `✔ self test succeeded` (it also builds `dist/` and runs the built hello example; the
+  examples are checked by running them there, not by tests).
+- Touched `flow/`? The validator, input builder, params and runner tests cover the config format, references, state,
+  DI through the app container, retries, timeouts, cancellation, storage and reports. New config feature →
+  `docs/FLOWS.md` + validator test.
 - Touched reporting? The Lighty test must still see exactly one event per failed run.
 - `.env.example` changed or a setting added? `config-loader.test.ts` checks keys and defaults against the schema.

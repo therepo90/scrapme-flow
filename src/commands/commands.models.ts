@@ -1,11 +1,3 @@
-/** Names of the built-in commands in flow XML (`<step command="ScrapePage">`). */
-export const BUILTIN_COMMAND = {
-  SCRAPE_PAGE: 'ScrapePage',
-  SAVE_DOCUMENT: 'SaveDocument',
-  SEND_MAIL: 'SendMail',
-} as const;
-export type BuiltinCommand = (typeof BUILTIN_COMMAND)[keyof typeof BUILTIN_COMMAND];
-
 /**
  * Input of ScrapePageCommand. scrap-anything decides how long to wait (it always waits until the page —
  * SPA or not — has rendered) and retries on its own, so there is nothing to tune per page.

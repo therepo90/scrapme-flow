@@ -1,6 +1,6 @@
 // cheerio/slim parses with htmlparser2 (fast, forgiving); the HTML comes serialised from a real browser, so it is well-formed
 import { load, type CheerioAPI } from 'cheerio/slim';
-import { injectable, normalizeSpace, PermanentError } from '../../src/index.js';
+import { injectable, PermanentError, Text } from '../../src/index.js';
 import {
   BIZNESRADAR_ERROR,
   INCOME_STATEMENT,
@@ -56,8 +56,8 @@ export class IncomeStatementParser {
       .children(S.CELL)
       .each((index, th) => {
         const cell = $(th);
-        const period = IncomeStatementParser.period(normalizeSpace(cell.clone().children().remove().end().text()));
-        if (period) columns.set(index, { ...period, label: IncomeStatementParser.unwrap(normalizeSpace(cell.children('span').first().text())) });
+        const period = IncomeStatementParser.period(Text.normalizeSpace(cell.clone().children().remove().end().text()));
+        if (period) columns.set(index, { ...period, label: IncomeStatementParser.unwrap(Text.normalizeSpace(cell.children('span').first().text())) });
       });
     if (columns.size === 0) throw this.error(`no period columns in the report table on ${meta.url}`);
 
@@ -69,7 +69,7 @@ export class IncomeStatementParser {
       const row = $(tr);
       const key = row.attr(IncomeStatementParser.ATTR.FIELD)?.trim();
       if (!key) return;
-      fields.push({ key, label: normalizeSpace(row.children('td').first().text()) });
+      fields.push({ key, label: Text.normalizeSpace(row.children('td').first().text()) });
       row.children(S.CELL).each((index, td) => {
         const period = byIndex.get(index);
         if (!period) return;
@@ -125,7 +125,7 @@ export class IncomeStatementParser {
   }
 
   private static company($: CheerioAPI): string | null {
-    return normalizeSpace($(IncomeStatementParser.SELECTOR.COMPANY).first().text()) || null;
+    return Text.normalizeSpace($(IncomeStatementParser.SELECTOR.COMPANY).first().text()) || null;
   }
 
   private error(message: string): PermanentError {

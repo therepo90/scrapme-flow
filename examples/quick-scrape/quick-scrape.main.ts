@@ -10,7 +10,8 @@ import { load } from 'cheerio';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { FlowFailedError, Scrapme, normalizeSpace } from '../../src/index.js';
+import { Container } from 'inversify';
+import { FlowFailedError, Scrapme, Text, scrapeFlow, type ScrapedPage } from '../../src/index.js';
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -26,23 +27,23 @@ if (!url) {
   process.exit(2);
 }
 
-const scrapme = Scrapme.create();
+const scrapme = Scrapme.create({ container: new Container(), flow: scrapeFlow });
 try {
-  const page = await scrapme.scrape(url);
+  const { page } = await scrapme.runOrThrow<{ page: ScrapedPage }>({ url });
   const $ = load(page.html);
   await mkdir(values.out, { recursive: true });
   const file = resolve(join(values.out, `${new URL(page.finalUrl).hostname}-${page.jobId}.html`));
   await writeFile(file, page.html);
 
   const selected = Object.fromEntries(
-    values.select.map((css) => [css, $(css).map((_, el) => normalizeSpace($(el).text())).get().filter(Boolean)]),
+    values.select.map((css) => [css, $(css).map((_, el) => Text.normalizeSpace($(el).text())).get().filter(Boolean)]),
   );
   if (values.json) {
     console.log(JSON.stringify({ url: page.url, finalUrl: page.finalUrl, httpStatus: page.httpStatus, title: page.title, file, selected }, null, 2));
   } else {
     console.log(`\n${page.httpStatus} ${page.finalUrl}`);
     console.log(`title : ${page.title ?? $('title').text().trim()}`);
-    console.log(`h1    : ${normalizeSpace($('h1').first().text()) || '—'}`);
+    console.log(`h1    : ${Text.normalizeSpace($('h1').first().text()) || '—'}`);
     console.log(`size  : ${page.html.length} chars, ${$('a[href]').length} links, ${$('table').length} tables`);
     console.log(`saved : ${file}`);
     for (const [css, texts] of Object.entries(selected)) {
@@ -51,9 +52,7 @@ try {
       if (texts.length > 20) console.log(`  … +${texts.length - 20}`);
     }
   }
-  await scrapme.close();
 } catch (err) {
   console.error(err instanceof FlowFailedError ? `scrape failed: ${err.message}` : err);
-  await scrapme.close();
   process.exit(1);
 }

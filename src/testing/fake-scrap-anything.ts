@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { JOB_STATUS, RESULT_KIND, type JobError } from 'scrap-anything-client';
-import { FAKE_API_SECRET } from './test-config.js';
+import { TestConfig } from './test-config.js';
 
 export interface FakePage {
   html: string;
@@ -65,7 +65,7 @@ export class FakeScrapAnything {
     if (resource !== FakeScrapAnything.JOBS) return void json(404, { error: 'Not found' });
 
     if (req.method === 'POST' && !jobId) {
-      if (req.headers.authorization !== `Bearer ${FAKE_API_SECRET}`) return void json(401, { error: 'Unauthorized: bad secret' });
+      if (req.headers.authorization !== `Bearer ${TestConfig.API_SECRET}`) return void json(401, { error: 'Unauthorized: bad secret' });
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
       const unknown = Object.keys(body).filter((k) => !FakeScrapAnything.JOB_FIELDS.has(k));
       if (unknown.length > 0 || typeof body.url !== 'string') {

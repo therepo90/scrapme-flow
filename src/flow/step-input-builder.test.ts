@@ -18,13 +18,13 @@ describe('StepInputBuilder', () => {
       assert.deepEqual(builder.build({ from: 'page', fields: [] }, state, 's'), { html: '<p>', jobId: 'j1' });
     });
 
-    it('builds an object from fields: from, value and template', () => {
+    it('builds an object from fields: from, value and a function of the state', () => {
       const input = builder.build(
         {
           fields: [
             { name: 'html', from: 'page.html', optional: false },
             { name: 'retries', value: 3 },
-            { name: 'id', template: 'x:{report.symbol}:{report.periodicity}' },
+            { name: 'id', compute: (s) => 'x:' + s.report.symbol + ':' + s.report.periodicity },
           ],
         },
         state,

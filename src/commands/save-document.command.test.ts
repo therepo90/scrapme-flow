@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { PermanentError } from '../flow/flow-errors.ts';
 import { ERROR_CODE } from '../flow/flow.models.ts';
 import { InMemoryDocumentStore } from '../testing/fakes.ts';
-import { testContext } from '../testing/test-context.ts';
+import { TestContext } from '../testing/test-context.ts';
 import { SaveDocumentCommand } from './save-document.command.ts';
 
 describe('SaveDocumentCommand', () => {
@@ -12,8 +12,8 @@ describe('SaveDocumentCommand', () => {
       const store = new InMemoryDocumentStore();
       const command = new SaveDocumentCommand(store);
 
-      const first = await command.execute({ id: 'a', document: { n: 1 } }, testContext());
-      const second = await command.execute({ id: 'a', document: { n: 2 } }, testContext());
+      const first = await command.execute({ id: 'a', document: { n: 1 } }, TestContext.create());
+      const second = await command.execute({ id: 'a', document: { n: 2 } }, TestContext.create());
 
       assert.equal(first.created, true);
       assert.equal(second.created, false);
@@ -23,7 +23,7 @@ describe('SaveDocumentCommand', () => {
     it('saves into another database when asked', async () => {
       const store = new InMemoryDocumentStore();
 
-      const saved = await new SaveDocumentCommand(store).execute({ id: 'a', document: {}, db: 'other' }, testContext());
+      const saved = await new SaveDocumentCommand(store).execute({ id: 'a', document: {}, db: 'other' }, TestContext.create());
 
       assert.equal(saved.db, 'other');
     });
@@ -31,7 +31,7 @@ describe('SaveDocumentCommand', () => {
     it('refuses an input without id or document', async () => {
       const command = new SaveDocumentCommand(new InMemoryDocumentStore());
 
-      await assert.rejects(command.execute({ id: 'a' } as never, testContext()), (err: unknown) => err instanceof PermanentError && err.code === ERROR_CODE.BAD_INPUT);
+      await assert.rejects(command.execute({ id: 'a' } as never, TestContext.create()), (err: unknown) => err instanceof PermanentError && err.code === ERROR_CODE.BAD_INPUT);
     });
   });
 });

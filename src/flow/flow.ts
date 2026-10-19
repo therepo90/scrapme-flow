@@ -1,34 +1,37 @@
-import type { Command, CommandContext, CommandOptions, FlowDefinition, FlowParam, StepDefinition } from './flow.models.js';
+import { FlowValidator } from './flow-validator.js';
+import type { Command, CommandContext, CommandOptions, FlowConfig, FlowDefinition, FlowParam, StepDefinition } from './flow.models.js';
 
 /**
- * A flow read from its XML file (FlowXmlParser / Scrapme.flow): an ordered list of steps, each running one
- * registered command. Immutable. Runs with Scrapme.run(flow, input).
+ * A flow: an ordered list of steps, each running one command. Write it in a `*.flow.ts` file and export it; the
+ * config is checked here (FlowValidator), so a broken flow throws FlowDefinitionError when the file is imported.
+ *
+ *   export const helloFlow = new Flow({
+ *     name: 'hello',
+ *     params: { name: { default: 'World' } },
+ *     steps: [{ command: PrintMessageCommand, input: { text: (s) => 'Hello, ' + s.name + '!' } }],
+ *   });
+ *
+ * Run it with `Scrapme.create({ container, flow: helloFlow }).run({ name: 'Ada' })`.
  */
 export class Flow implements FlowDefinition {
   public readonly name: string;
   public readonly tags: Readonly<Record<string, string>>;
   public readonly params: readonly FlowParam[];
   public readonly steps: readonly StepDefinition[];
-  public readonly source: string;
   public readonly description?: string;
 
-  public constructor(definition: FlowDefinition) {
+  public constructor(config: FlowConfig) {
+    const definition = new FlowValidator().validate(config);
     this.name = definition.name;
     this.tags = Object.freeze({ ...definition.tags });
     this.params = Object.freeze([...definition.params]);
     this.steps = Object.freeze([...definition.steps]);
-    this.source = definition.source;
     if (definition.description) this.description = definition.description;
   }
 
-  /** Command names used by the steps (each once). */
-  public get commands(): string[] {
-    return [...new Set(this.steps.map((s) => s.command))];
-  }
-
-  /** "page (ScrapePage) → report (ParseIncomeStatement) → …" — for logs and CLIs. */
+  /** "page (ScrapePageCommand) → report (ParseIncomeStatementCommand) → …" — for logs and CLIs. */
   public describe(): string {
-    return this.steps.map((s) => `${s.key} (${s.command})`).join(' → ');
+    return this.steps.map((s) => `${s.key} (${s.commandName})`).join(' → ');
   }
 }
 
@@ -44,11 +47,3 @@ export class FunctionCommand<I, O> implements Command<I, O> {
     return this.fn(input, ctx);
   }
 }
-
-/** Helpers for building commands without a class. */
-export const Commands = {
-  /** `Commands.from('total', (s: { items: number[] }) => s.items.reduce((a, b) => a + b, 0))` */
-  from<I, O>(name: string, fn: (input: I, ctx: CommandContext) => Promise<O> | O, options: CommandOptions = {}): Command<I, O> {
-    return new FunctionCommand(name, fn, options);
-  },
-};

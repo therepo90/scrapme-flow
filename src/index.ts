@@ -1,26 +1,24 @@
 /**
- * scrapme — build scraping flows from commands; the flows themselves are XML files.
+ * scrapme — scraping flows of commands, defined in `*.flow.ts` files.
  *
- *   import { Scrapme, ScrapePageCommand, injectable, inject, TYPES } from 'scrapme';
+ *   import { Scrapme, Flow, ScrapePageCommand, injectable, inject } from 'scrapme';
  *
- * A flow is a list of steps; each step runs one command (an @injectable class with its dependencies injected,
- * registered under a name), gets what its `<input>` builds from everything produced so far and adds its output
- * to it. Every step has a timeout and retries; failures are reported to LightyErrors and stored in CouchDB.
+ * A flow is a list of steps; each step runs one command (an @injectable class; its dependencies come from your
+ * app's container), gets what its `input` builds from everything produced so far and adds its output to it.
+ * Every step has a timeout and retries; failures are reported to LightyErrors and stored in CouchDB.
  */
 import 'reflect-metadata';
 
 export { Scrapme } from './scrapme.js';
 export type { ScrapmeOptions } from './scrapme.models.js';
-export { Flow, FunctionCommand, Commands } from './flow/flow.js';
+export { Flow, FunctionCommand } from './flow/flow.js';
+export { FlowValidator } from './flow/flow-validator.js';
+export { scrapeFlow } from './flows/scrape.flow.js';
 export { FlowRunner } from './flow/flow-runner.js';
-export { FlowLoader } from './flow/flow-loader.js';
-export { FlowXmlParser } from './flow/flow-xml-parser.js';
 export { FlowParams } from './flow/flow-params.js';
 export { StepInputBuilder } from './flow/step-input-builder.js';
 export { StatePath } from './flow/state-path.js';
-export { Template } from './flow/template.js';
 export { CommandExecutor } from './flow/command-executor.js';
-export { CommandRegistry } from './flow/command-registry.js';
 export { CommandResolver } from './flow/command-resolver.js';
 export { RetryPolicy } from './flow/retry-policy.js';
 export {
@@ -30,8 +28,7 @@ export {
   FlowFailedError,
   FlowInputError,
   PermanentError,
-  isRetryable,
-  serializeError,
+  FlowErrors,
 } from './flow/flow-errors.js';
 export { ATTEMPT_OUTCOME, ERROR_CODE, RUN_STATUS, STEP_STATUS, VALUE_TYPE } from './flow/flow.models.js';
 export type {
@@ -40,10 +37,14 @@ export type {
   Command,
   CommandClass,
   CommandContext,
-  CommandMap,
   CommandOptions,
   CommandRef,
   ErrorCode,
+  FieldConfig,
+  FlowConfig,
+  FlowState,
+  ParamConfig,
+  StepConfig,
   FinalRunStatus,
   FlowDefinition,
   FlowParam,
@@ -58,13 +59,11 @@ export type {
   StepStatus,
   ValueType,
 } from './flow/flow.models.js';
-export { FLOW_ELEMENT, FLOW_FILE_SUFFIX } from './flow/flow-xml.models.js';
 
 export { ScrapePageCommand } from './commands/scrape-page.command.js';
 export { SaveDocumentCommand } from './commands/save-document.command.js';
 export { SendMailCommand } from './commands/send-mail.command.js';
-export { BUILTIN_COMMAND } from './commands/commands.models.js';
-export type { BuiltinCommand, SaveDocumentInput, ScrapedPage, ScrapePageInput, SendMailInput } from './commands/commands.models.js';
+export type { SaveDocumentInput, ScrapedPage, ScrapePageInput, SendMailInput } from './commands/commands.models.js';
 
 export { ContainerBuilder } from './di/container.js';
 export { TYPES } from './di/types.js';
@@ -85,9 +84,10 @@ export { CouchDocumentStore } from './storage/couch-document-store.js';
 export { CouchFlowRunStore, NoopFlowRunStore } from './storage/couch-flow-run-store.js';
 export type { MailMessage, Mailer, SentMail } from './mail/mail.models.js';
 export { SmtpMailer } from './mail/smtp-mailer.js';
-export { preview } from './util/preview.js';
-export { sleep } from './util/abort.js';
-export { normalizeSpace } from './util/text.js';
+export { Preview } from './util/preview.js';
+export { Timing } from './util/timing.js';
+export { Text } from './util/text.js';
+export { Urls } from './util/url.js';
 
 // so users build commands with the same inversify as the container
 export { inject, injectable, type Container } from 'inversify';

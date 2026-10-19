@@ -1,9 +1,7 @@
-import { inject, injectable, PermanentError, sleep, type Command, type CommandContext } from '../../src/index.js';
+import { inject, injectable, PermanentError, Timing, type Command, type CommandContext } from '../../src/index.js';
 import type { DownstreamInput, Enriched, Quote, SummaryInput } from './retry-demo.models.js';
 
-export const CLOCK = Symbol.for('retry-demo.Clock');
-
-/** A tiny service, injected into a command. */
+/** A tiny service, injected into a command by its class (no binding needed). */
 @injectable()
 export class Clock {
   public now(): string {
@@ -18,7 +16,7 @@ export class FlakyQuoteCommand implements Command<{ symbol: string }, Quote> {
   public static readonly PRICE = 123.45;
   public readonly options = { retries: 3, retryDelayMs: 200 };
 
-  public constructor(@inject(CLOCK) private readonly clock: Clock) {}
+  public constructor(@inject(Clock) private readonly clock: Clock) {}
 
   public async execute(input: { symbol: string }, ctx: CommandContext): Promise<Quote> {
     if (ctx.attempt <= FlakyQuoteCommand.FAILING_ATTEMPTS) throw new Error(`quote service busy (attempt ${ctx.attempt})`);
@@ -35,7 +33,7 @@ export class SlowEnrichCommand implements Command<{ quote: Quote }, Enriched> {
   public readonly options = { timeoutMs: 300, retries: 2, retryDelayMs: 100 };
 
   public async execute(input: { quote: Quote }, ctx: CommandContext): Promise<Enriched> {
-    await sleep(ctx.attempt === 1 ? SlowEnrichCommand.HANG_MS : SlowEnrichCommand.FAST_MS, ctx.signal);
+    await Timing.sleep(ctx.attempt === 1 ? SlowEnrichCommand.HANG_MS : SlowEnrichCommand.FAST_MS, ctx.signal);
     return { priceWithTax: Math.round(input.quote.price * SlowEnrichCommand.VAT * 100) / 100 };
   }
 }

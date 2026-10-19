@@ -4,12 +4,6 @@ import type { ScrapedPage, SavedDocument } from '../../src/index.js';
 export const REPORT_PERIODICITY = { QUARTERLY: 'Q', YEARLY: 'Y' } as const;
 export type ReportPeriodicity = (typeof REPORT_PERIODICITY)[keyof typeof REPORT_PERIODICITY];
 
-/** Names of this example's commands in biznesradar.flow.xml. */
-export const BIZNESRADAR_COMMAND = {
-  PARSE_INCOME_STATEMENT: 'ParseIncomeStatement',
-  COMPOSE_INCOME_STATEMENT_MAIL: 'ComposeIncomeStatementMail',
-} as const;
-
 /** Error codes of this example. */
 export const BIZNESRADAR_ERROR = {
   /** The page doesn't have the report table / its periods / its rows (blocked page or changed layout). */
@@ -22,7 +16,7 @@ export const INCOME_STATEMENT = {
   UNIT: 'thousand PLN',
 } as const;
 
-/** Input of the flow (biznesradar.flow.xml `<param>`s). */
+/** Input of the flow (params of incomeStatementFlow). */
 export interface BiznesradarInput {
   /** biznesradar.pl company slug, e.g. DOM-DEVELOPMENT. */
   symbol: string;
@@ -71,13 +65,13 @@ export interface IncomeStatement {
   scrapeJobId: string;
 }
 
-/** Input of ParseIncomeStatementCommand (built by the flow XML). */
+/** Input of ParseIncomeStatementCommand (built by the flow). */
 export interface ParseIncomeStatementInput {
   symbol: string;
   page: ScrapedPage;
 }
 
-/** Input of ComposeIncomeStatementMailCommand (built by the flow XML). */
+/** Input of ComposeIncomeStatementMailCommand (built by the flow). */
 export interface ComposeIncomeStatementMailInput {
   report: IncomeStatement;
   saved: SavedDocument;

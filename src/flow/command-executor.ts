@@ -1,8 +1,8 @@
 import { inject, injectable } from 'inversify';
 import type { ScrapmeConfig } from '../config/config.models.js';
 import { TYPES } from '../di/types.js';
-import { sleep, withTimeout } from '../util/abort.js';
-import { CommandTimeoutError, FlowCancelledError, isRetryable, serializeError } from './flow-errors.js';
+import { Timing } from '../util/timing.js';
+import { CommandTimeoutError, FlowCancelledError, FlowErrors } from './flow-errors.js';
 import {
   ATTEMPT_OUTCOME,
   type AttemptFailedListener,
@@ -20,7 +20,7 @@ import { RetryPolicy } from './retry-policy.js';
 export class CommandExecutor {
   public constructor(@inject(TYPES.Config) private readonly config: ScrapmeConfig) {}
 
-  /** step attributes (XML) > command.options > FLOW_* defaults. */
+  /** step settings > command.options > FLOW_* defaults. */
   public policy(step: StepDefinition, command: Command): ResolvedStepPolicy {
     const d = this.config.flow;
     const c = command.options ?? {};
@@ -50,7 +50,7 @@ export class CommandExecutor {
       const startedAt = new Date();
       try {
         if (runSignal?.aborted) throw new FlowCancelledError(runSignal.reason);
-        const value = await withTimeout(
+        const value = await Timing.withTimeout(
           (signal) =>
             command.execute(input, {
               ...base,
@@ -74,14 +74,14 @@ export class CommandExecutor {
           startedAt: startedAt.toISOString(),
           durationMs: Date.now() - startedAt.getTime(),
           outcome: error instanceof CommandTimeoutError ? ATTEMPT_OUTCOME.TIMEOUT : ATTEMPT_OUTCOME.FAILED,
-          error: serializeError(error),
+          error: FlowErrors.serialize(error),
           ...(final ? {} : { retryInMs: retry.delayAfter(attempt) }),
         };
         attempts.push(report);
         await onAttemptFailed(report, error, final);
         if (final) return { ok: false, error, attempts, durationMs: Date.now() - started };
         try {
-          await sleep(report.retryInMs ?? 0, runSignal);
+          await Timing.sleep(report.retryInMs ?? 0, runSignal);
         } catch (reason) {
           return { ok: false, error: new FlowCancelledError(reason), attempts, durationMs: Date.now() - started };
         }
@@ -91,6 +91,6 @@ export class CommandExecutor {
 
   private shouldRetry(command: Command, error: unknown): boolean {
     if (error instanceof FlowCancelledError) return false;
-    return command.isRetryable ? command.isRetryable(error) : isRetryable(error);
+    return command.isRetryable ? command.isRetryable(error) : FlowErrors.isRetryable(error);
   }
 }

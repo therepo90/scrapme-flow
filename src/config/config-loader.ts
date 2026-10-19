@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ScrapmeConfig } from './config.models.js';
-import { envSchema, type ParsedEnv } from './config.schema.js';
-import { withoutTrailingSlash } from '../util/url.js';
+import { ConfigSchema, type ParsedEnv } from './config.schema.js';
+import { Urls } from '../util/url.js';
 
 export class ConfigError extends Error {
   public constructor(message: string) {
@@ -14,11 +14,11 @@ export class ConfigError extends Error {
 export class ConfigLoader {
   public static load(env: Record<string, string | undefined> = process.env): ScrapmeConfig {
     const cleaned: Record<string, string> = {};
-    for (const key of Object.keys(envSchema.shape)) {
+    for (const key of Object.keys(ConfigSchema.env.shape)) {
       const value = env[key];
       if (value !== undefined && value.trim() !== '') cleaned[key] = value;
     }
-    const parsed = envSchema.safeParse(cleaned);
+    const parsed = ConfigSchema.env.safeParse(cleaned);
     if (!parsed.success) throw new ConfigError(`Invalid scrapme configuration:\n${z.prettifyError(parsed.error)}`);
     return ConfigLoader.deepFreeze(ConfigLoader.toConfig(parsed.data));
   }
@@ -35,8 +35,8 @@ export class ConfigLoader {
       },
       scrape: { stepTimeoutMs: e.SCRAPE_STEP_TIMEOUT_MS, stepRetries: e.SCRAPE_STEP_RETRIES },
       couch: {
-        url: withoutTrailingSlash(e.COUCHDB_URL),
-        publicUrl: withoutTrailingSlash(e.COUCHDB_PUBLIC_URL || e.COUCHDB_URL),
+        url: Urls.withoutTrailingSlash(e.COUCHDB_URL),
+        publicUrl: Urls.withoutTrailingSlash(e.COUCHDB_PUBLIC_URL || e.COUCHDB_URL),
         user: e.COUCHDB_USER,
         password: e.COUCHDB_PASSWORD,
         db: e.COUCHDB_DB,

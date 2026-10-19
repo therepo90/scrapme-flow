@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Run an example flow:
+#   ./scripts/example.sh hello [NAME]                             one step that prints a greeting
 #   ./scripts/example.sh biznesradar [SYMBOL | URL] [--yearly]   scrape → cheerio → CouchDB → e-mail
 #   ./scripts/example.sh retry-demo [--fail]                     retries / timeouts / error reports, no website needed
 . "$(dirname "$0")/lib.sh"
 name=${1:-}; shift || true
 case "$name" in
+  hello)       entry=examples/hello/hello.main.ts; needs_scraper=0 ;;
   biznesradar) entry=examples/biznesradar/biznesradar.main.ts; needs_scraper=1 ;;
   retry-demo)  entry=examples/retry-demo/retry-demo.main.ts; needs_scraper=0 ;;
-  *) echo "usage: ./scripts/example.sh biznesradar [SYMBOL|URL] [--yearly] | retry-demo [--fail]"; exit 2 ;;
+  *) echo "usage: ./scripts/example.sh hello [NAME] | biznesradar [SYMBOL|URL] [--yearly] | retry-demo [--fail]"; exit 2 ;;
 esac
 ensure_node >/dev/null
 ensure_deps >/dev/null

@@ -4,7 +4,7 @@ import { Logger } from '../logging/logger.ts';
 import { LINE_LEVEL, LOG_LEVEL } from '../logging/logger.models.ts';
 import { PermanentError } from '../flow/flow-errors.ts';
 import { FakeLighty } from '../testing/fake-lighty.ts';
-import { testConfig } from '../testing/test-config.ts';
+import { TestConfig } from '../testing/test-config.ts';
 import { LightyErrorReporter } from './lighty-error-reporter.ts';
 
 const CONTEXT = { flow: 'report-me', step: 'boom', command: 'Boom', runId: 'run-1', attempt: 2, maxAttempts: 2, input: { url: 'u' }, tags: { team: 'data' } };
@@ -26,7 +26,7 @@ describe('LightyErrorReporter', () => {
     lighty.batches.length = 0;
   });
 
-  const reporter = () => new LightyErrorReporter(testConfig({ LIGHTY_DSN: dsn }), new Logger(LOG_LEVEL.SILENT));
+  const reporter = () => new LightyErrorReporter(TestConfig.create({ LIGHTY_DSN: dsn }), new Logger(LOG_LEVEL.SILENT));
 
   describe('report + flush', () => {
     it('sends one event tagged with flow, step and command, with the run log as breadcrumbs', async () => {

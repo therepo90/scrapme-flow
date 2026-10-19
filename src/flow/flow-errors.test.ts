@@ -1,32 +1,32 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CommandTimeoutError, FlowCancelledError, FlowFailedError, PermanentError, isRetryable, serializeError } from './flow-errors.ts';
+import { CommandTimeoutError, FlowCancelledError, FlowFailedError, PermanentError, FlowErrors } from './flow-errors.ts';
 import { ERROR_CODE } from './flow.models.ts';
 
 /** A code of a user's own command (scrapme doesn't know it). */
 const CUSTOM_CODE = 'PARSE_ERROR';
 
 describe('flow errors', () => {
-  describe('isRetryable', () => {
+  describe('FlowErrors.isRetryable', () => {
     it('retries plain errors and timeouts', () => {
-      assert.equal(isRetryable(new Error('x')), true);
-      assert.equal(isRetryable(new CommandTimeoutError('s', 1)), true);
-      assert.equal(isRetryable('a string'), true);
+      assert.equal(FlowErrors.isRetryable(new Error('x')), true);
+      assert.equal(FlowErrors.isRetryable(new CommandTimeoutError('s', 1)), true);
+      assert.equal(FlowErrors.isRetryable('a string'), true);
     });
 
     it('does not retry permanent errors, cancellations, aborts and errors flagged retryable: false', () => {
-      assert.equal(isRetryable(new PermanentError('x')), false);
-      assert.equal(isRetryable(new FlowCancelledError()), false);
-      assert.equal(isRetryable(Object.assign(new Error('x'), { name: 'AbortError' })), false);
-      assert.equal(isRetryable(Object.assign(new Error('x'), { retryable: false })), false);
+      assert.equal(FlowErrors.isRetryable(new PermanentError('x')), false);
+      assert.equal(FlowErrors.isRetryable(new FlowCancelledError()), false);
+      assert.equal(FlowErrors.isRetryable(Object.assign(new Error('x'), { name: 'AbortError' })), false);
+      assert.equal(FlowErrors.isRetryable(Object.assign(new Error('x'), { retryable: false })), false);
     });
   });
 
-  describe('serializeError', () => {
+  describe('FlowErrors.serialize', () => {
     it('keeps name, message, code, retryable and the cause chain', () => {
       const error = new FlowFailedError('f', 's', 'r1', new PermanentError('no table', { code: CUSTOM_CODE }));
 
-      const s = serializeError(error);
+      const s = FlowErrors.serialize(error);
 
       assert.equal(s.name, 'FlowFailedError');
       assert.equal(s.code, ERROR_CODE.FLOW_FAILED);
@@ -40,13 +40,13 @@ describe('flow errors', () => {
       for (let i = 0; i < 6; i++) error = new Error(`level ${i}`, { cause: error });
 
       let depth = 0;
-      for (let s = serializeError(error).cause; s; s = s.cause) depth++;
+      for (let s = FlowErrors.serialize(error).cause; s; s = s.cause) depth++;
 
       assert.equal(depth, 3);
     });
 
     it('describes non-errors', () => {
-      assert.deepEqual(serializeError({ a: 1 }), { name: 'NonError', message: '{"a":1}', retryable: true });
+      assert.deepEqual(FlowErrors.serialize({ a: 1 }), { name: 'NonError', message: '{"a":1}', retryable: true });
     });
   });
 
