@@ -1,6 +1,6 @@
 # 0006. One flow per Scrapme, `new Flow`, plain JS instead of templates, everything a class
 
-- Status: Accepted
+- Status: Accepted, amended by [0007](0007-pg-boss-flows-resume-monitor.md)
 - Date: 2026-10-19
 - Commit: this commit
 - Amends: [0005](0005-flows-in-typescript-app-container.md)

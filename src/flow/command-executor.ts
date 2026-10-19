@@ -7,6 +7,7 @@ import {
   ATTEMPT_OUTCOME,
   type AttemptFailedListener,
   type AttemptReport,
+  type AttemptStartedListener,
   type Command,
   type CommandContext,
   type ResolvedStepPolicy,
@@ -15,12 +16,15 @@ import {
 } from './flow.models.js';
 import { RetryPolicy } from './retry-policy.js';
 
-/** Runs one step: attempts with a timeout each, retries with backoff while the error is retryable. Never throws. */
+/**
+ * Runs one step inside a flow attempt: attempts with a timeout each, retried with backoff while the error is
+ * retryable. Never throws. (The whole flow is retried by pg-boss; this is the per-command retry inside it.)
+ */
 @injectable()
 export class CommandExecutor {
   public constructor(@inject(TYPES.Config) private readonly config: ScrapmeConfig) {}
 
-  /** step settings > command.options > FLOW_* defaults. */
+  /** step settings > command.options > defaults (Scrapme.create({ defaults })). */
   public policy(step: StepDefinition, command: Command): ResolvedStepPolicy {
     const d = this.config.flow;
     const c = command.options ?? {};
@@ -39,7 +43,7 @@ export class CommandExecutor {
     input: unknown,
     base: Omit<CommandContext, 'attempt' | 'maxAttempts' | 'signal'>,
     runSignal: AbortSignal | undefined,
-    onAttemptFailed: AttemptFailedListener,
+    listeners: { started?: AttemptStartedListener; failed: AttemptFailedListener },
   ): Promise<StepExecution> {
     const policy = this.policy(step, command);
     const retry = new RetryPolicy(policy);
@@ -48,37 +52,27 @@ export class CommandExecutor {
 
     for (let attempt = 1; ; attempt++) {
       const startedAt = new Date();
+      await listeners.started?.(attempt);
       try {
         if (runSignal?.aborted) throw new FlowCancelledError(runSignal.reason);
         const value = await Timing.withTimeout(
-          (signal) =>
-            command.execute(input, {
-              ...base,
-              attempt,
-              maxAttempts: policy.maxAttempts,
-              signal,
-              logger: base.logger.child({ attempt }),
-            }),
+          (signal) => command.execute(input, { ...base, attempt, maxAttempts: policy.maxAttempts, signal, logger: base.logger.child({ attempt }) }),
           policy.timeoutMs,
           () => new CommandTimeoutError(step.key, policy.timeoutMs),
           runSignal,
         );
-        attempts.push({ attempt, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime(), outcome: ATTEMPT_OUTCOME.SUCCEEDED });
+        attempts.push(this.report(attempt, base.flowAttempt, startedAt, ATTEMPT_OUTCOME.SUCCEEDED));
         return { ok: true, value, attempts, durationMs: Date.now() - started };
       } catch (caught) {
         const error = runSignal?.aborted && !(caught instanceof FlowCancelledError) ? new FlowCancelledError(runSignal.reason) : caught;
-        const retryable = this.shouldRetry(command, error);
-        const final = !retryable || attempt >= policy.maxAttempts;
+        const final = !this.shouldRetry(command, error) || attempt >= policy.maxAttempts;
         const report: AttemptReport = {
-          attempt,
-          startedAt: startedAt.toISOString(),
-          durationMs: Date.now() - startedAt.getTime(),
-          outcome: error instanceof CommandTimeoutError ? ATTEMPT_OUTCOME.TIMEOUT : ATTEMPT_OUTCOME.FAILED,
+          ...this.report(attempt, base.flowAttempt, startedAt, error instanceof CommandTimeoutError ? ATTEMPT_OUTCOME.TIMEOUT : ATTEMPT_OUTCOME.FAILED),
           error: FlowErrors.serialize(error),
           ...(final ? {} : { retryInMs: retry.delayAfter(attempt) }),
         };
         attempts.push(report);
-        await onAttemptFailed(report, error, final);
+        await listeners.failed(report, error, final);
         if (final) return { ok: false, error, attempts, durationMs: Date.now() - started };
         try {
           await Timing.sleep(report.retryInMs ?? 0, runSignal);
@@ -87,6 +81,10 @@ export class CommandExecutor {
         }
       }
     }
+  }
+
+  private report(attempt: number, flowAttempt: number, startedAt: Date, outcome: AttemptReport['outcome']): AttemptReport {
+    return { attempt, flowAttempt, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime(), outcome };
   }
 
   private shouldRetry(command: Command, error: unknown): boolean {

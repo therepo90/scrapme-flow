@@ -26,7 +26,7 @@ describe('LightyErrorReporter', () => {
     lighty.batches.length = 0;
   });
 
-  const reporter = () => new LightyErrorReporter(TestConfig.create({ LIGHTY_DSN: dsn }), new Logger(LOG_LEVEL.SILENT));
+  const reporter = () => new LightyErrorReporter(TestConfig.lighty(dsn), new Logger(LOG_LEVEL.SILENT));
 
   describe('report + flush', () => {
     it('sends one event tagged with flow, step and command, with the run log as breadcrumbs', async () => {

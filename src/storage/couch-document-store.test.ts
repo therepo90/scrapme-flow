@@ -5,10 +5,10 @@ import { TestConfig } from '../testing/test-config.ts';
 import { CouchDocumentStore } from './couch-document-store.ts';
 
 describe('CouchDocumentStore', () => {
-  const config = TestConfig.create({ COUCHDB_DB: 'results' });
+  const config = TestConfig.couch({ db: 'results' });
 
   describe('save', () => {
-    it('upserts into COUCHDB_DB under the given id, with savedAt, ignoring _id/_rev of the document', async () => {
+    it('upserts into couch.db under the given id, with savedAt, ignoring _id/_rev of the document', async () => {
       const couch = new InMemoryCouch();
       const store = new CouchDocumentStore(config, couch);
 

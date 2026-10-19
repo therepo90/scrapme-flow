@@ -30,7 +30,7 @@ export interface SaveDocumentInput {
   /** Document id (same id = new revision of the same document). */
   id: string;
   document: Record<string, unknown>;
-  /** Default COUCHDB_DB. */
+  /** Default couch.db. */
   db?: string;
 }
 

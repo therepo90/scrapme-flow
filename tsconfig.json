@@ -21,6 +21,6 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "examples/**/*.ts"],
+  "include": ["src/**/*.ts", "examples/**/*.ts", "scripts/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

@@ -14,7 +14,7 @@ describe('SmtpMailer', () => {
   before(async () => {
     const port = await smtp.start();
     smtp.rejectRecipients.add('nobody@x.test');
-    mailer = new SmtpMailer(TestConfig.create({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(port), SMTP_TIMEOUT_MS: '2000', MAIL_FROM: 'scrapme <scrapme@x.test>' }));
+    mailer = new SmtpMailer(TestConfig.mail({ host: '127.0.0.1', port, timeoutMs: 2000, from: 'scrapme <scrapme@x.test>' }));
   });
 
   afterEach(() => {

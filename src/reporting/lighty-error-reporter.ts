@@ -1,6 +1,6 @@
 import { inject, injectable } from 'inversify';
 import { LightyClient, type LogLevel as LightyLogLevel } from 'lighty-errors-client';
-import type { ScrapmeConfig } from '../config/config.models.js';
+import type { LightyConfig } from '../config/config.models.js';
 import { TYPES } from '../di/types.js';
 import type { Logger } from '../logging/logger.js';
 import { LINE_LEVEL, type LineLevel } from '../logging/logger.models.js';
@@ -26,7 +26,7 @@ export class LightyErrorReporter implements ErrorReporter {
   private readonly logger: Logger;
 
   public constructor(
-    @inject(TYPES.Config) private readonly config: ScrapmeConfig,
+    @inject(TYPES.LightyConfig) private readonly config: LightyConfig,
     @inject(TYPES.Logger) logger: Logger,
   ) {
     this.logger = logger.child({ component: 'lighty' });
@@ -55,14 +55,14 @@ export class LightyErrorReporter implements ErrorReporter {
     this.lighty().addLog(message, data, LightyErrorReporter.LEVELS[level]);
   }
 
-  public async flush(timeoutMs = this.config.lighty.flushTimeoutMs): Promise<boolean> {
+  public async flush(timeoutMs = this.config.flushTimeoutMs): Promise<boolean> {
     if (!this.client) return true;
     const ok = await this.client.flush(timeoutMs);
     if (!ok) this.logger.warn('LightyErrors did not accept all events in time (they stay queued and are retried)', { timeoutMs });
     return ok;
   }
 
-  public async close(timeoutMs = this.config.lighty.flushTimeoutMs): Promise<void> {
+  public async close(timeoutMs = this.config.flushTimeoutMs): Promise<void> {
     const client = this.client;
     this.client = null;
     if (client) await client.close(timeoutMs);
@@ -70,7 +70,7 @@ export class LightyErrorReporter implements ErrorReporter {
 
   private lighty(): LightyClient {
     if (!this.client) {
-      const l = this.config.lighty;
+      const l = this.config;
       this.client = new LightyClient({
         dsn: l.dsn,
         environment: l.environment,

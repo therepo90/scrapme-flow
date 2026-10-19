@@ -6,6 +6,7 @@ import { FlowParams } from './flow-params.ts';
 
 const flow: FlowDefinition = {
   name: 'f',
+  queue: {},
   tags: {},
   steps: [],
   params: [

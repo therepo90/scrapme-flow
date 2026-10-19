@@ -5,7 +5,7 @@ import { ERROR_CODE, type Command, type CommandContext } from '../flow/flow.mode
 import type { DocumentStore, SavedDocument } from '../storage/storage.models.js';
 import type { SaveDocumentInput } from './commands.models.js';
 
-/** Upserts a document into CouchDB (COUCHDB_DB or input.db). Idempotent: a retry writes the same id again. */
+/** Upserts a document into CouchDB (couch.db or input.db). Idempotent: a retry writes the same id again. */
 @injectable()
 export class SaveDocumentCommand implements Command<SaveDocumentInput, SavedDocument> {
   public constructor(@inject(TYPES.DocumentStore) private readonly store: DocumentStore) {}

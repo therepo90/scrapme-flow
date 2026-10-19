@@ -39,9 +39,13 @@ export class FlowValidator {
   ]);
 
   private static readonly schema = z.strictObject({
-    name: z.string().trim().min(1),
+    name: FlowValidator.identifier,
     description: z.string().optional(),
     tags: z.record(z.string(), z.string()).optional(),
+    retries: FlowValidator.int(0).optional(),
+    retryDelaySeconds: FlowValidator.int(0).optional(),
+    retryBackoff: z.boolean().optional(),
+    timeoutSeconds: FlowValidator.int(1).optional(),
     params: z
       .record(
         FlowValidator.identifier,
@@ -82,8 +86,12 @@ export class FlowValidator {
       known.add(definition.key);
       return definition;
     });
+    const queue = Object.fromEntries(
+      Object.entries({ retries: config.retries, retryDelaySeconds: config.retryDelaySeconds, retryBackoff: config.retryBackoff, timeoutSeconds: config.timeoutSeconds }).filter(([, v]) => v !== undefined),
+    );
     return {
       name: config.name,
+      queue,
       tags: { ...config.tags },
       params,
       steps,

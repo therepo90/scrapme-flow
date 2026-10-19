@@ -4,7 +4,7 @@ import { ParseIncomeStatementCommand } from './parse-income-statement.command.js
 
 /**
  * Quarterly (or yearly) income statement of a company from biznesradar.pl → CouchDB → e-mail.
- *   Scrapme.create({ container, flow: incomeStatementFlow }).run({ symbol: 'DOM-DEVELOPMENT', url: BiznesradarUrls.incomeStatement(…) })
+ *   const runId = await scrapme.flow(incomeStatementFlow, { symbol: 'DOM-DEVELOPMENT', url: BiznesradarUrls.incomeStatement(…) })
  */
 export const incomeStatementFlow = new Flow({
   name: 'biznesradar-income-statement',

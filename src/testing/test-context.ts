@@ -11,6 +11,7 @@ export class TestContext {
       step: 'test-step',
       attempt: 1,
       maxAttempts: 1,
+      flowAttempt: 1,
       signal: new AbortController().signal,
       logger: new Logger(LOG_LEVEL.SILENT),
       state: {},

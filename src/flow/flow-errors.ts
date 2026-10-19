@@ -12,6 +12,14 @@ export class PermanentError extends Error {
   }
 }
 
+/** A command needs a service that wasn't given to Scrapme.create — fix the options, a retry won't help. */
+export class NotConfiguredError extends PermanentError {
+  public constructor(service: string, neededBy: string) {
+    super(`${neededBy} needs "${service}" in Scrapme.create({ ${service}: { … } })`, { code: ERROR_CODE.NOT_CONFIGURED });
+    this.name = 'NotConfiguredError';
+  }
+}
+
 /** One attempt took longer than its timeoutMs (retryable). */
 export class CommandTimeoutError extends Error {
   public readonly retryable = true;
@@ -42,7 +50,7 @@ export class FlowCancelledError extends Error {
   }
 }
 
-/** Thrown by runOrThrow when a run failed; `cause` is the step's last error. */
+/** A run that failed for good; `cause` is the step's last error (for apps that want to throw after waitFor). */
 export class FlowFailedError extends Error {
   public readonly code = ERROR_CODE.FLOW_FAILED;
 

@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
  * GET/PUT /<db>/<id> with revisions and 409 conflicts, Basic auth. `failNext` = that many requests answer 503.
  */
 export class FakeCouchDb {
+  private static readonly ALL_DOCS = '_all_docs';
   public readonly databases = new Map<string, Map<string, Record<string, unknown> & { _rev: string }>>();
   public readonly requests: string[] = [];
   public failNext = 0;
@@ -33,7 +34,8 @@ export class FakeCouchDb {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
-    const [db, id] = new URL(req.url ?? '/', this.baseUrl).pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    const url = new URL(req.url ?? '/', this.baseUrl);
+    const [db, id] = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     this.requests.push(`${req.method} ${[db, id].filter(Boolean).join('/')}`);
     const json = (status: number, body: unknown): void => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 
@@ -54,6 +56,16 @@ export class FakeCouchDb {
     }
     const docs = this.databases.get(db);
     if (!docs) return json(404, { error: 'not_found', reason: 'Database does not exist.' });
+    if (id === FakeCouchDb.ALL_DOCS && req.method === 'GET') {
+      const descending = url.searchParams.get('descending') === 'true';
+      const start = JSON.parse(url.searchParams.get('startkey') ?? '""') as string;
+      const end = JSON.parse(url.searchParams.get('endkey') ?? '"\\ufff0"') as string;
+      const [low, high] = descending ? [end, start] : [start, end];
+      const ids = [...docs.keys()].filter((k) => k >= low && k <= high).sort();
+      if (descending) ids.reverse();
+      const limit = Number(url.searchParams.get('limit') ?? ids.length);
+      return json(200, { rows: ids.slice(0, limit).map((k) => ({ id: k, key: k, doc: docs.get(k) })) });
+    }
     const current = docs.get(id);
     if (req.method === 'GET') return current ? json(200, current) : json(404, { error: 'not_found' });
     if (req.method !== 'PUT') return json(405, { error: 'method_not_allowed' });

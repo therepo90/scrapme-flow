@@ -18,6 +18,8 @@ export class CouchDatabase implements CouchDatabaseApi {
   private static readonly DB_EXISTS = 412;
   private static readonly FAUXTON = '_utils/#database';
   private static readonly ALL_DOCS = '_all_docs';
+  /** CouchDB's documented "end of a prefix range" character. */
+  private static readonly HIGHEST_CHAR = '\ufff0';
   private ready: Promise<void> | null = null;
 
   public constructor(
@@ -57,6 +59,31 @@ export class CouchDatabase implements CouchDatabaseApi {
       if (res.statusCode !== CouchDatabase.CONFLICT) throw new CouchError(`upsert ${this.name}/${doc._id}`, res.statusCode, res.body);
     }
     throw new CouchError(`upsert ${this.name}/${doc._id} (too many conflicts)`, CouchDatabase.CONFLICT, null);
+  }
+
+  /** Read-modify-write with optimistic locking: on a conflict the document is read again and `change` re-applied. */
+  public async update<T extends CouchDoc>(id: string, change: (doc: T) => void): Promise<T | null> {
+    await this.ensure();
+    for (let attempt = 1; attempt <= CouchDatabase.CONFLICT_ATTEMPTS; attempt++) {
+      const doc = await this.get<T>(id);
+      if (!doc) return null;
+      change(doc);
+      const res = await this.http.put<{ rev: string }>(this.docPath(id), { json: doc });
+      if (CouchDatabase.WRITTEN.has(res.statusCode)) return { ...doc, _rev: res.body.rev };
+      if (res.statusCode !== CouchDatabase.CONFLICT) throw new CouchError(`update ${this.name}/${id}`, res.statusCode, res.body);
+    }
+    throw new CouchError(`update ${this.name}/${id} (too many conflicts)`, CouchDatabase.CONFLICT, null);
+  }
+
+  /** `_all_docs` over an id range: every id that starts with `prefix`. */
+  public async byPrefix<T extends CouchDoc>(prefix: string, limit: number, descending = false): Promise<T[]> {
+    await this.ensure();
+    const low = JSON.stringify(prefix);
+    const high = JSON.stringify(prefix + CouchDatabase.HIGHEST_CHAR);
+    const searchParams = { include_docs: 'true', limit: String(limit), descending: String(descending), startkey: descending ? high : low, endkey: descending ? low : high };
+    const res = await this.http.get<{ rows: { doc?: T }[] }>(`${encodeURIComponent(this.name)}/${CouchDatabase.ALL_DOCS}`, { searchParams });
+    if (res.statusCode !== CouchDatabase.OK) throw new CouchError(`list ${this.name}/${prefix}*`, res.statusCode, res.body);
+    return res.body.rows.flatMap((r) => (r.doc ? [r.doc] : []));
   }
 
   public docUrl(id: string): string {

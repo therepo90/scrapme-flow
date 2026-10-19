@@ -1,5 +1,5 @@
 import { FlowValidator } from './flow-validator.js';
-import type { Command, CommandContext, CommandOptions, FlowConfig, FlowDefinition, FlowParam, StepDefinition } from './flow.models.js';
+import type { Command, CommandContext, CommandOptions, FlowConfig, FlowDefinition, FlowParam, FlowQueueOptions, StepDefinition } from './flow.models.js';
 
 /**
  * A flow: an ordered list of steps, each running one command. Write it in a `*.flow.ts` file and export it; the
@@ -11,10 +11,11 @@ import type { Command, CommandContext, CommandOptions, FlowConfig, FlowDefinitio
  *     steps: [{ command: PrintMessageCommand, input: { text: (s) => 'Hello, ' + s.name + '!' } }],
  *   });
  *
- * Run it with `Scrapme.create({ container, flow: helloFlow }).run({ name: 'Ada' })`.
+ * Queue a run of it with `scrapme.flow(helloFlow, { name: 'Ada' })`.
  */
 export class Flow implements FlowDefinition {
   public readonly name: string;
+  public readonly queue: FlowQueueOptions;
   public readonly tags: Readonly<Record<string, string>>;
   public readonly params: readonly FlowParam[];
   public readonly steps: readonly StepDefinition[];
@@ -23,6 +24,7 @@ export class Flow implements FlowDefinition {
   public constructor(config: FlowConfig) {
     const definition = new FlowValidator().validate(config);
     this.name = definition.name;
+    this.queue = Object.freeze({ ...definition.queue });
     this.tags = Object.freeze({ ...definition.tags });
     this.params = Object.freeze([...definition.params]);
     this.steps = Object.freeze([...definition.steps]);

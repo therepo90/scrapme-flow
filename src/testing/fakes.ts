@@ -1,7 +1,7 @@
 import type { LineLevel, LogSink } from '../logging/logger.models.js';
 import type { MailMessage, Mailer, SentMail } from '../mail/mail.models.js';
 import type { ErrorReportContext, ErrorReporter } from '../reporting/reporting.models.js';
-import { CREATE_RESULT, type CouchDatabaseApi, type CouchDatabases, type CouchDoc, type CreateResult, type DocumentStore, type FlowErrorDoc, type FlowRunDoc, type FlowRunStore, type SavedDocument } from '../storage/storage.models.js';
+import { CREATE_RESULT, type CouchDatabaseApi, type CouchDatabases, type CouchDoc, type CreateResult, type DocumentStore, type SavedDocument } from '../storage/storage.models.js';
 
 /** ErrorReporter that remembers what would have gone to LightyErrors. */
 export class RecordingErrorReporter implements ErrorReporter {
@@ -26,32 +26,6 @@ export class RecordingErrorReporter implements ErrorReporter {
 
   public async close(): Promise<void> {
     this.closed = true;
-  }
-}
-
-/** FlowRunStore in memory: the last version of every run doc + every error doc. */
-export class InMemoryFlowRunStore implements FlowRunStore {
-  public readonly runs = new Map<string, FlowRunDoc>();
-  public readonly errors: FlowErrorDoc[] = [];
-  public readonly events: string[] = [];
-
-  public async runStarted(doc: FlowRunDoc): Promise<void> {
-    this.events.push(`started:${doc.runId}`);
-    this.runs.set(doc._id, structuredClone(doc));
-  }
-
-  public async runFinished(doc: FlowRunDoc): Promise<void> {
-    this.events.push(`finished:${doc.runId}:${doc.status}`);
-    this.runs.set(doc._id, structuredClone(doc));
-  }
-
-  public async attemptFailed(doc: FlowErrorDoc): Promise<void> {
-    this.errors.push(structuredClone(doc));
-  }
-
-  public only(): FlowRunDoc {
-    if (this.runs.size !== 1) throw new Error(`expected exactly one run, got ${this.runs.size}`);
-    return [...this.runs.values()][0]!;
   }
 }
 
@@ -138,6 +112,24 @@ export class InMemoryCouchDatabase implements CouchDatabaseApi {
     const rev = `${previous ? Number.parseInt(previous._rev, 10) + 1 : 1}-mem`;
     this.docs.set(doc._id, { ...structuredClone(doc), _rev: rev });
     return { rev, created: !previous };
+  }
+
+  public async update<T extends CouchDoc>(id: string, change: (doc: T) => void): Promise<T | null> {
+    this.maybeFail();
+    const current = this.docs.get(id);
+    if (!current) return null;
+    const doc = structuredClone(current) as unknown as T;
+    change(doc);
+    const rev = `${Number.parseInt(current._rev, 10) + 1}-mem`;
+    this.docs.set(id, { ...structuredClone(doc), _rev: rev });
+    return { ...doc, _rev: rev };
+  }
+
+  public async byPrefix<T extends CouchDoc>(prefix: string, limit: number, descending = false): Promise<T[]> {
+    this.maybeFail();
+    const ids = [...this.docs.keys()].filter((id) => id.startsWith(prefix)).sort();
+    if (descending) ids.reverse();
+    return ids.slice(0, limit).map((id) => structuredClone(this.docs.get(id)) as unknown as T);
   }
 
   public docUrl(id: string): string {

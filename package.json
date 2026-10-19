@@ -1,8 +1,7 @@
 {
-  "name": "scrapme",
+  "name": "scrapme-flow",
   "version": "0.1.0",
-  "private": true,
-  "description": "Scraping flows of injectable commands, defined in TypeScript (*.flow.ts) and run inside your app's DI container: every step with timeout, retries, error reports (LightyErrors) and stored runs (CouchDB). Scrapes through scrap-anything.",
+  "description": "Scraping flows of injectable commands (retries + timeout each), defined in TypeScript, run on pg-boss queues (Postgres), progress in CouchDB, with a Svelte monitoring dashboard. Scrapes through scrap-anything.",
   "type": "module",
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -17,16 +16,16 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && npm run build:dashboard",
+    "build:dashboard": "vite build --config dashboard/vite.config.ts",
+    "dashboard:dev": "vite --config dashboard/vite.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "test:file": "node --import tsx --test",
-    "test:integration": "node --import tsx --test \"src/**/*.integration.test.ts\"",
-    "scrape": "bash scripts/scrape.sh",
-    "example:hello": "node --env-file-if-exists=.env --import tsx examples/hello/hello.main.ts",
-    "example:hello:built": "node --env-file-if-exists=.env dist/examples/hello/hello.main.js",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build",
+    "monitor": "bash scripts/monitor.sh",
+    "example:hello": "bash scripts/example.sh hello",
     "example:biznesradar": "bash scripts/example.sh biznesradar",
-    "example:retry-demo": "bash scripts/example.sh retry-demo",
     "deps:up": "bash scripts/deps.sh",
     "deps:down": "bash scripts/deps.sh down",
     "selftest": "bash selftest.sh"
@@ -36,19 +35,43 @@
     "got": "^14.4.7",
     "lighty-errors-client": "^0.1.1",
     "nodemailer": "^7.0.0",
+    "pg-boss": "^10.1.0",
     "scrap-anything-client": "^0.1.0",
+    "uuid": "^11.1.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.1.0",
     "@types/node": "^26.2.0",
     "@types/nodemailer": "^6.4.17 || ^7.0.0",
     "inversify": "^7.0.0",
     "reflect-metadata": "^0.2.2",
+    "svelte": "^5.38.0",
     "tsx": "^4.20.0",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vite": "^7.1.0"
   },
   "peerDependencies": {
     "inversify": "^7.0.0",
     "reflect-metadata": "^0.2.2"
-  }
+  },
+  "license": "MIT",
+  "keywords": [
+    "scraping",
+    "flow",
+    "workflow",
+    "pg-boss",
+    "queue",
+    "retry",
+    "couchdb",
+    "inversify"
+  ],
+  "files": [
+    "dist/src",
+    "!dist/src/**/*.test.*",
+    "!dist/src/testing",
+    "dashboard/dist",
+    "README.md",
+    "LICENSE"
+  ]
 }

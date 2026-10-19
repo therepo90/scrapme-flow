@@ -9,10 +9,10 @@ import { SendMailCommand } from './send-mail.command.ts';
 
 describe('SendMailCommand', () => {
   describe('execute', () => {
-    it('sends to MAIL_TO by default', async () => {
+    it('sends to mail.to by default', async () => {
       const mailer = new FakeMailer();
 
-      const sent = await new SendMailCommand(mailer, TestConfig.create({ MAIL_TO: 'a@x.test,b@x.test' })).execute({ subject: 'S', text: 'T' }, TestContext.create());
+      const sent = await new SendMailCommand(mailer, TestConfig.create({ mail: { to: ['a@x.test', 'b@x.test'] } })).execute({ subject: 'S', text: 'T' }, TestContext.create());
 
       assert.deepEqual(mailer.sent, [{ to: ['a@x.test', 'b@x.test'], subject: 'S', text: 'T' }]);
       assert.equal(sent.messageId, '<fake-1@test>');

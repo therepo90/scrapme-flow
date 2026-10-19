@@ -1,0 +1,43 @@
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --text: #1c2330;
+  --muted: #687385;
+  --line: #e3e7ed;
+  --accent: #3b82f6;
+  --ok: #16a34a;
+  --ok-bg: #dcfce7;
+  --fail: #dc2626;
+  --fail-bg: #fee2e2;
+  --run: #2563eb;
+  --run-bg: #dbeafe;
+  --wait: #d97706;
+  --wait-bg: #fef3c7;
+  --idle: #9aa4b2;
+  --idle-bg: #eef1f5;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1318;
+    --panel: #171c23;
+    --text: #e6eaf0;
+    --muted: #8b96a6;
+    --line: #262d37;
+    --ok-bg: #12351f;
+    --fail-bg: #3b1515;
+    --run-bg: #132a4d;
+    --wait-bg: #3a2a0c;
+    --idle-bg: #222934;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+button, select, input { font: inherit; color: inherit; }
+code, pre { font-family: var(--mono); font-size: 12.5px; }

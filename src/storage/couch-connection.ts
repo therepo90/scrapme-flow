@@ -1,6 +1,6 @@
 import got, { type Got } from 'got';
 import { inject, injectable } from 'inversify';
-import type { ScrapmeConfig } from '../config/config.models.js';
+import type { CouchConfig } from '../config/config.models.js';
 import { TYPES } from '../di/types.js';
 import type { Logger } from '../logging/logger.js';
 import { CouchDatabase } from './couch-database.js';
@@ -18,7 +18,7 @@ export class CouchConnection implements CouchDatabases {
   private readonly logger: Logger;
 
   public constructor(
-    @inject(TYPES.Config) private readonly config: ScrapmeConfig,
+    @inject(TYPES.CouchConfig) private readonly couch: CouchConfig,
     @inject(TYPES.Logger) logger: Logger,
   ) {
     this.logger = logger.child({ component: 'couch' });
@@ -27,7 +27,7 @@ export class CouchConnection implements CouchDatabases {
   public database(name: string): CouchDatabase {
     let db = this.databases.get(name);
     if (!db) {
-      db = new CouchDatabase(name, this.client(), this.config.couch.publicUrl, this.logger);
+      db = new CouchDatabase(name, this.client(), this.couch.publicUrl, this.logger);
       this.databases.set(name, db);
     }
     return db;
@@ -44,14 +44,14 @@ export class CouchConnection implements CouchDatabases {
 
   private client(): Got {
     this.http ??= got.extend({
-      prefixUrl: this.config.couch.url,
-      username: this.config.couch.user,
-      password: this.config.couch.password,
+      prefixUrl: this.couch.url,
+      username: this.couch.user,
+      password: this.couch.password,
       responseType: 'json',
       throwHttpErrors: false,
-      timeout: { request: this.config.couch.timeoutMs },
+      timeout: { request: this.couch.timeoutMs },
       // PUT is safe to retry here: creates answer 409 the second time, upserts re-read the _rev.
-      retry: { limit: this.config.couch.retryLimit, methods: [...CouchConnection.RETRY_METHODS] },
+      retry: { limit: this.couch.retryLimit, methods: [...CouchConnection.RETRY_METHODS] },
     });
     return this.http;
   }

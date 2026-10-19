@@ -1,8 +1,8 @@
-import { inject, injectable } from 'inversify';
+import { inject, injectable, optional } from 'inversify';
 import { RESULT_KIND, ScrapAnythingError, type ScrapAnythingClient, type ScrapeResult } from 'scrap-anything-client';
 import type { ScrapmeConfig } from '../config/config.models.js';
 import { TYPES } from '../di/types.js';
-import { FlowErrors, PermanentError } from '../flow/flow-errors.js';
+import { FlowErrors, NotConfiguredError, PermanentError } from '../flow/flow-errors.js';
 import { ERROR_CODE, type Command, type CommandContext, type CommandOptions } from '../flow/flow.models.js';
 import type { ScrapedPage, ScrapePageInput } from './commands.models.js';
 
@@ -18,22 +18,25 @@ export class ScrapePageCommand implements Command<ScrapePageInput, ScrapedPage> 
   public readonly options: CommandOptions;
 
   public constructor(
-    @inject(TYPES.ScrapAnythingClient) private readonly client: ScrapAnythingClient,
+    @inject(TYPES.ScrapAnythingClient) @optional() private readonly client: ScrapAnythingClient | undefined,
     @inject(TYPES.Config) config: ScrapmeConfig,
   ) {
-    // waiting for the server job is the slow part: the attempt must outlive SCRAP_ANYTHING_WAIT_TIMEOUT_MS
-    this.options = { timeoutMs: config.scrape.stepTimeoutMs, retries: config.scrape.stepRetries };
+    // waiting for the server job is the slow part: the attempt must outlive scrapAnything.waitTimeoutMs
+    const s = config.scrapAnything;
+    this.options = s ? { timeoutMs: s.stepTimeoutMs, retries: s.stepRetries } : { retries: 0 };
   }
 
   public async execute(input: ScrapePageInput, ctx: CommandContext): Promise<ScrapedPage> {
+    if (!this.client) throw new NotConfiguredError('scrapAnything', 'ScrapePageCommand');
     if (!input?.url) throw new PermanentError('ScrapePageCommand needs { url }', { code: ERROR_CODE.BAD_INPUT });
-    const created = await this.client.createJob({
+    const client = this.client;
+    const created = await client.createJob({
       url: input.url,
       ...(input.headers ? { headers: input.headers } : {}),
       ...(input.priority !== undefined ? { priority: input.priority } : {}),
     });
     ctx.logger.info('scrape job scheduled', { jobId: created.jobId, url: input.url, status: created.status });
-    const res = await this.collect(created.jobId, ctx);
+    const res = await this.collect(client, created.jobId, ctx);
     ctx.logger.info('scrape job done', { jobId: res.jobId, httpStatus: res.result.httpStatus, attempts: res.job.attempts, ms: res.result.durationMs });
 
     if (res.result.kind !== RESULT_KIND.HTML || res.html === undefined) {
@@ -60,15 +63,15 @@ export class ScrapePageCommand implements Command<ScrapePageInput, ScrapedPage> 
   }
 
   /** Wait for the job; an abort of the attempt cancels it on the server (the next poll then ends the wait). */
-  private async collect(jobId: string, ctx: CommandContext): Promise<ScrapeResult> {
+  private async collect(client: ScrapAnythingClient, jobId: string, ctx: CommandContext): Promise<ScrapeResult> {
     const cancel = (): void => {
       ctx.logger.warn('attempt aborted, cancelling the scrape job', { jobId });
-      this.client.cancelJob(jobId).catch((error: unknown) => ctx.logger.warn('could not cancel the scrape job', { jobId, error }));
+      client.cancelJob(jobId).catch((error: unknown) => ctx.logger.warn('could not cancel the scrape job', { jobId, error }));
     };
     if (ctx.signal.aborted) cancel();
     else ctx.signal.addEventListener('abort', cancel, { once: true });
     try {
-      return await this.client.collect(jobId);
+      return await client.collect(jobId);
     } finally {
       ctx.signal.removeEventListener('abort', cancel);
     }

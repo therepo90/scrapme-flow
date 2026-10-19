@@ -1,7 +1,7 @@
-import type { AttemptReport, RunStatus, SerializedError, StepReport } from '../flow/flow.models.js';
+import type { FlowAttemptReport, RunStatus, SerializedError, StepReport } from '../flow/flow.models.js';
 
-/** `type` of the documents in COUCHDB_RUNS_DB. */
-export const DOC_TYPE = { FLOW_RUN: 'flow-run', FLOW_ERROR: 'flow-error' } as const;
+/** `type` of the documents in couch.runsDb. */
+export const DOC_TYPE = { FLOW_RUN: 'flow-run' } as const;
 export type DocType = (typeof DOC_TYPE)[keyof typeof DOC_TYPE];
 
 export interface CouchDoc {
@@ -26,44 +26,42 @@ export interface DocumentStore {
   get<T extends object>(id: string, options?: { db?: string }): Promise<(T & CouchDoc) | null>;
 }
 
-/** One document per run in COUCHDB_RUNS_DB: `run:<runId>`. */
+/**
+ * One document per run in couch.runsDb: `run:<runId>`. Written when the run is scheduled and after every change
+ * (flow attempt started / ended, step started / succeeded / failed) — the monitor reads it.
+ */
 export interface FlowRunDoc extends CouchDoc {
   type: typeof DOC_TYPE.FLOW_RUN;
   runId: string;
   flow: string;
   status: RunStatus;
   tags: Record<string, string>;
-  /** Shortened flow input. */
-  input: unknown;
+  /** The run input (params with defaults). */
+  input: Record<string, unknown>;
+  /** The steps of the current (last) flow attempt; `attempts` keeps the attempts of every flow attempt. */
   steps: StepReport[];
-  startedAt: string;
+  /** Key of the step running now (or that failed last). */
+  currentStep: string | null;
+  flowAttempts: FlowAttemptReport[];
+  /** pg-boss: attempts = retries + 1. */
+  maxFlowAttempts: number;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
   finishedAt?: string;
   durationMs?: number;
   error?: SerializedError & { step: string };
   reportEventId?: string;
 }
 
-/** One document per failed attempt: `error:<runId>:<step>:<attempt>` — every error is kept, also the retried ones. */
-export interface FlowErrorDoc extends CouchDoc {
-  type: typeof DOC_TYPE.FLOW_ERROR;
-  runId: string;
-  flow: string;
-  step: string;
-  command: string;
-  attempt: AttemptReport['attempt'];
-  maxAttempts: number;
-  /** false = it was retried, true = the step gave up. */
-  final: boolean;
-  error: SerializedError;
-  input: unknown;
-  at: string;
-}
-
-/** Persistence of runs and their errors. Implementations must never throw into the flow (log instead). */
-export interface FlowRunStore {
-  runStarted(doc: FlowRunDoc): Promise<void>;
-  runFinished(doc: FlowRunDoc): Promise<void>;
-  attemptFailed(doc: FlowErrorDoc): Promise<void>;
+/** The run documents (CouchRunStore). Failures are thrown: a flow that can't record its progress fails its attempt. */
+export interface RunStore {
+  create(doc: FlowRunDoc): Promise<void>;
+  get(runId: string): Promise<FlowRunDoc | null>;
+  /** Read-modify-write, retried on conflicts; returns the stored document. */
+  update(runId: string, change: (doc: FlowRunDoc) => void): Promise<FlowRunDoc>;
+  /** Newest first. */
+  list(limit: number): Promise<FlowRunDoc[]>;
 }
 
 /** One CouchDB database (CouchDatabase; in-memory in tests). */
@@ -74,6 +72,10 @@ export interface CouchDatabaseApi {
   create(doc: CouchDoc): Promise<CreateResult>;
   /** Create or replace a document. */
   upsert(doc: CouchDoc): Promise<{ rev: string; created: boolean }>;
+  /** Read, change and write back, again on a conflict; null when the document doesn't exist. */
+  update<T extends CouchDoc>(id: string, change: (doc: T) => void): Promise<T | null>;
+  /** Documents whose id starts with `prefix`, in id order. */
+  byPrefix<T extends CouchDoc>(prefix: string, limit: number, descending?: boolean): Promise<T[]>;
   /** Fauxton (web UI) link of a document. */
   docUrl(id: string): string;
 }

@@ -6,14 +6,18 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Read one value from .env without sourcing it (values may contain & ? etc.).
 envval() { local v; v=$(grep -E "^$1=" "${3:-.env}" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '\r'); echo "${v:-$2}"; }
 SCRAP_ANYTHING_URL=$(envval SCRAP_ANYTHING_URL http://localhost:3000)
-COUCHDB_URL=$(envval COUCHDB_URL http://localhost:5984)
+COUCHDB_URL=$(envval COUCHDB_URL http://localhost:5985)
 COUCHDB_PUBLIC_URL=$(envval COUCHDB_PUBLIC_URL "$COUCHDB_URL")
 COUCHDB_USER=$(envval COUCHDB_USER admin)
 COUCHDB_PASSWORD=$(envval COUCHDB_PASSWORD admin)
-COUCHDB_DB=$(envval COUCHDB_DB scrapme)
-COUCHDB_RUNS_DB=$(envval COUCHDB_RUNS_DB scrapme_runs)
-MAIL_UI_URL=$(envval MAIL_UI_URL http://localhost:8025)
+COUCHDB_RUNS_DB=scrapme_runs
+POSTGRES_URL=$(envval POSTGRES_URL postgres://scrapme:scrapme@localhost:5434/scrapme)
+MONITOR_URL=http://localhost:$(envval MONITOR_PORT 3100)
+MAIL_UI_URL=$(envval MAIL_UI_URL http://localhost:8026)
 SCRAP_ANYTHING_DIR=${SCRAP_ANYTHING_DIR:-../scrap-anything}
+# LightyErrors (the sentry-clone checkout next to this one) - only for creating the scrapme project / DSN
+LIGHTY_URL=$(envval LIGHTY_URL http://localhost:3001)
+SENTRY_CLONE_DIR=${SENTRY_CLONE_DIR:-../sentry-clone}
 # node: .env, TypeScript through tsx
 RUN_TS=(node --env-file-if-exists=.env --import tsx)
 
@@ -62,17 +66,51 @@ ensure_deps() {
 }
 
 # SCRAP_ANYTHING_SECRET empty? Take API_SECRET from the sibling scrap-anything checkout (local dev convenience).
+# Set KEY=value in .env (replace the line or append it).
+set_env() {
+  if grep -qE "^$1=" .env; then sed -i.bak -E "s|^$1=.*|$1=$2|" .env && rm -f .env.bak
+  else echo "$1=$2" >> .env; fi
+}
+
 ensure_scrap_secret() {
   local secret; secret=$(envval SCRAP_ANYTHING_SECRET "")
   if [ -n "$secret" ]; then ok "SCRAP_ANYTHING_SECRET is set"; return 0; fi
   local theirs; theirs=$(envval API_SECRET "" "$SCRAP_ANYTHING_DIR/.env")
   if [ -n "$theirs" ]; then
-    if grep -qE '^SCRAP_ANYTHING_SECRET=' .env; then sed -i.bak -E "s|^SCRAP_ANYTHING_SECRET=.*|SCRAP_ANYTHING_SECRET=$theirs|" .env && rm -f .env.bak
-    else echo "SCRAP_ANYTHING_SECRET=$theirs" >> .env; fi
+    set_env SCRAP_ANYTHING_SECRET "$theirs"
     ok "copied API_SECRET from $SCRAP_ANYTHING_DIR/.env into .env as SCRAP_ANYTHING_SECRET"
   else
     warn "SCRAP_ANYTHING_SECRET is empty - scraping will fail with 'apiSecret is required'. Set it in .env (= API_SECRET of scrap-anything)"
   fi
+}
+
+# LIGHTY_DSN empty? Take (or create) the project "scrapme" in the running LightyErrors (sentry-clone, admin API with
+# its API_SECRET) and save its DSN into .env. Local dev convenience, like ensure_scrap_secret.
+ensure_lighty_dsn() {
+  if [ -n "$(envval LIGHTY_DSN "")" ]; then ok "LIGHTY_DSN is set - failed runs are reported to LightyErrors"; return 0; fi
+  if ! up "$LIGHTY_URL/health"; then
+    warn "LIGHTY_DSN is empty and LightyErrors is not running at $LIGHTY_URL - failed runs are only logged and kept in CouchDB"
+    info "to get reports: cd $SENTRY_CLONE_DIR && ./scripts/deps.sh && ./scripts/app.sh --bg, then ./scripts/deps.sh here again"
+    return 0
+  fi
+  local secret body dsn; secret=$(envval API_SECRET "" "$SENTRY_CLONE_DIR/.env")
+  if [ -z "$secret" ]; then warn "no API_SECRET in $SENTRY_CLONE_DIR/.env - create a project in LightyErrors and put its DSN into .env as LIGHTY_DSN"; return 0; fi
+  body=$(curl -s --max-time 10 -H "Authorization: Bearer $secret" "$LIGHTY_URL/api/projects/scrapme")
+  dsn=$(node -e 'try { process.stdout.write(JSON.parse(process.argv[1]).dsn ?? "") } catch {}' "$body")
+  if [ -z "$dsn" ]; then
+    body=$(curl -s --max-time 10 -X POST -H "Authorization: Bearer $secret" -H 'Content-Type: application/json' -d '{"slug":"scrapme","name":"scrapme"}' "$LIGHTY_URL/api/projects")
+    dsn=$(node -e 'try { process.stdout.write(JSON.parse(process.argv[1]).dsn ?? "") } catch {}' "$body")
+  fi
+  if [ -z "$dsn" ]; then fail "could not get a DSN from LightyErrors at $LIGHTY_URL: $body"; return 0; fi
+  set_env LIGHTY_DSN "$dsn"
+  ok "LightyErrors project \"scrapme\" - its DSN saved into .env as LIGHTY_DSN ($LIGHTY_URL/app/)"
+}
+
+# Postgres of the flow queue: host:port of POSTGRES_URL accepts TCP connections (bash /dev/tcp, no psql needed).
+postgres_up() {
+  local hostport host port; hostport=$(echo "$POSTGRES_URL" | sed -E 's#^[a-z]+://([^@]*@)?([^/?]+).*#\2#')
+  host=${hostport%%:*}; port=${hostport##*:}; [ "$port" = "$hostport" ] && port=5432
+  (exec 3<>"/dev/tcp/$host/$port") 2>/dev/null
 }
 
 scrap_anything_up() { up "$SCRAP_ANYTHING_URL/health"; }

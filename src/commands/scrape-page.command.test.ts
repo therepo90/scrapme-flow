@@ -69,6 +69,12 @@ describe('ScrapePageCommand', () => {
       assert.equal(api.cancelled.at(-1), api.created.at(-1)?.jobId);
     });
 
+    it('fails with NOT_CONFIGURED when Scrapme got no scrapAnything', async () => {
+      const unconfigured = new ScrapePageCommand(undefined, TestConfig.create());
+
+      await assert.rejects(unconfigured.execute({ url: 'https://ok.test/' }, TestContext.create()), (err: unknown) => err instanceof PermanentError && err.code === ERROR_CODE.NOT_CONFIGURED);
+    });
+
     it('refuses an input without url', async () => {
       await assert.rejects(command.execute({} as never, TestContext.create()), (err: unknown) => err instanceof PermanentError && err.code === ERROR_CODE.BAD_INPUT);
     });

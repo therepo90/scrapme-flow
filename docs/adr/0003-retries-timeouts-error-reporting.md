@@ -1,6 +1,6 @@
 # 0003. Per-step timeouts and retries, errors stored in CouchDB and reported to LightyErrors
 
-- Status: Accepted
+- Status: Accepted, amended by [0007](0007-pg-boss-flows-resume-monitor.md)
 - Date: 2026-10-19
 - Commit: this commit
 

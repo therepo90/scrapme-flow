@@ -1,12 +1,16 @@
 import type { Logger } from '../logging/logger.js';
 
-/** Status of a whole run (stored in the run document, returned by FlowRunner.run). */
-export const RUN_STATUS = { RUNNING: 'running', SUCCEEDED: 'succeeded', FAILED: 'failed' } as const;
+/**
+ * Status of a run (stored in its run document). queued → running → succeeded | retrying (pg-boss runs the whole
+ * flow again later) | failed (no attempts left, or a permanent error).
+ */
+export const RUN_STATUS = { QUEUED: 'queued', RUNNING: 'running', RETRYING: 'retrying', SUCCEEDED: 'succeeded', FAILED: 'failed' } as const;
 export type RunStatus = (typeof RUN_STATUS)[keyof typeof RUN_STATUS];
-export type FinalRunStatus = Exclude<RunStatus, typeof RUN_STATUS.RUNNING>;
+/** A run in one of these never changes again. */
+export const FINAL_RUN_STATUSES: readonly RunStatus[] = [RUN_STATUS.SUCCEEDED, RUN_STATUS.FAILED];
 
-/** Status of one step of a run. `skipped` = never started because an earlier step failed. */
-export const STEP_STATUS = { SUCCEEDED: 'succeeded', FAILED: 'failed', SKIPPED: 'skipped' } as const;
+/** Status of one step of a run. A failed step becomes running again when the flow is retried. */
+export const STEP_STATUS = { PENDING: 'pending', RUNNING: 'running', SUCCEEDED: 'succeeded', FAILED: 'failed' } as const;
 export type StepStatus = (typeof STEP_STATUS)[keyof typeof STEP_STATUS];
 
 /** How one attempt of a step ended. */
@@ -34,6 +38,8 @@ export const ERROR_CODE = {
   HTTP_STATUS: 'HTTP_STATUS',
   /** SendMailCommand: the SMTP server refused the message (5xx). */
   MAIL_REJECTED: 'MAIL_REJECTED',
+  /** A command needs a service that wasn't given to Scrapme.create (scrapAnything, couch, mail). */
+  NOT_CONFIGURED: 'NOT_CONFIGURED',
 } as const;
 export type ErrorCode = (typeof ERROR_CODE)[keyof typeof ERROR_CODE];
 
@@ -54,9 +60,11 @@ export interface CommandContext {
   readonly flow: string;
   /** Key of the step in the flow (the name its output is stored under). */
   readonly step: string;
-  /** 1-based. */
+  /** Attempt of this step within the current flow attempt, 1-based. */
   readonly attempt: number;
   readonly maxAttempts: number;
+  /** Attempt of the whole flow (pg-boss job), 1-based: > 1 means pg-boss runs the flow again. */
+  readonly flowAttempt: number;
   /** Aborted on timeout or when the run is cancelled — pass it on and stop early. */
   readonly signal: AbortSignal;
   /** Logger with run/flow/step/attempt fields already set. */
@@ -122,11 +130,24 @@ export interface StepConfig extends CommandOptions {
   readonly description?: string;
 }
 
+/** How the whole flow runs on its pg-boss queue (each run = one job; a failed job runs the flow again from its first step). */
+export interface FlowQueueOptions {
+  /** Flow attempts after the first one (pg-boss retryLimit). Default: the `queue.retries` option (3). */
+  readonly retries?: number;
+  /** Delay before a flow attempt is retried (pg-boss retryDelay). Default: the `queue.retryDelaySeconds` option. */
+  readonly retryDelaySeconds?: number;
+  /** Double the delay on every retry (pg-boss retryBackoff). Default: the `queue.retryBackoff` option. */
+  readonly retryBackoff?: boolean;
+  /** One flow attempt may run this long, then pg-boss fails (and retries) it (expireInSeconds). */
+  readonly timeoutSeconds?: number;
+}
+
 /**
  * A flow as written in a `*.flow.ts` file: `export const myFlow = new Flow({ name, params, steps })`.
  * JSON-like data plus the command classes (and plain functions where a value is computed).
  */
-export interface FlowConfig {
+export interface FlowConfig extends FlowQueueOptions {
+  /** Letters, digits, _ and -; the flow's pg-boss queue is named after it (queue prefix + name). */
   readonly name: string;
   readonly description?: string;
   /** Stored with every run, sent as tags with error reports. */
@@ -169,6 +190,8 @@ export interface StepDefinition {
 /** A flow after validation (Flow). */
 export interface FlowDefinition {
   readonly name: string;
+  /** Only what the flow sets; the rest comes from Scrapme.create({ queue }). */
+  readonly queue: FlowQueueOptions;
   readonly tags: Readonly<Record<string, string>>;
   readonly params: readonly FlowParam[];
   readonly steps: readonly StepDefinition[];
@@ -185,7 +208,9 @@ export interface SerializedError {
 }
 
 export interface AttemptReport {
+  /** Attempt of the step within its flow attempt. */
   attempt: number;
+  flowAttempt: number;
   startedAt: string;
   durationMs: number;
   outcome: AttemptOutcome;
@@ -194,40 +219,45 @@ export interface AttemptReport {
   retryInMs?: number;
 }
 
+/** One step of a run, as stored in the run document and shown by the monitor. */
 export interface StepReport {
   key: string;
   command: string;
   status: StepStatus;
+  /** Every attempt, over all flow attempts (each says which flow attempt it belonged to). */
   attempts: AttemptReport[];
-  durationMs: number;
-  /** Shortened output (FLOW_MAX_STORED_CHARS). */
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  /** The output, shortened (long strings cut at defaults.maxStoredChars). */
   output?: unknown;
   error?: SerializedError;
 }
 
-export interface FlowRunResult<S = Record<string, unknown>> {
-  runId: string;
-  flow: string;
-  status: FinalRunStatus;
-  /** Full state (input + outputs); on failure: up to the failed step. */
-  state: S;
-  steps: StepReport[];
+/** One attempt of the whole flow (one execution of its pg-boss job). */
+export interface FlowAttemptReport {
+  attempt: number;
+  jobId: string;
   startedAt: string;
-  finishedAt: string;
-  durationMs: number;
-  /** The final error (when status = failed). */
+  finishedAt?: string;
+  outcome?: typeof ATTEMPT_OUTCOME.SUCCEEDED | typeof ATTEMPT_OUTCOME.FAILED;
   error?: SerializedError;
-  /** The error object itself, for rethrowing (not stored). */
-  cause?: unknown;
-  /** Error report event id (LightyErrors), when reported. */
-  reportEventId?: string;
 }
 
-export interface RunOptions {
-  /** Cancels the run: the current attempt's signal aborts and no further step starts. */
-  signal?: AbortSignal;
-  /** Provide your own id (e.g. idempotency key); default random UUID. */
+export interface ScheduleOptions {
+  /** Your own id (e.g. an idempotency key); default random UUID. Scheduling the same id twice is refused. */
   runId?: string;
+  /** Run later. */
+  startAfter?: Date;
+  /** Higher runs first. */
+  priority?: number;
+}
+
+export interface WaitOptions {
+  /** Give up after this many ms (the run goes on). Default 10 minutes. */
+  timeoutMs?: number;
+  /** Default 1 000. */
+  pollIntervalMs?: number;
 }
 
 /** Outcome of executing one step with retries (CommandExecutor). */
@@ -235,8 +265,11 @@ export type StepExecution =
   | { ok: true; value: unknown; attempts: AttemptReport[]; durationMs: number }
   | { ok: false; error: unknown; attempts: AttemptReport[]; durationMs: number };
 
-/** Called by CommandExecutor after every failed attempt (stored + reported by FlowRunner). */
+/** Called by CommandExecutor after every failed attempt (recorded in the run document). */
 export type AttemptFailedListener = (report: AttemptReport, error: unknown, final: boolean) => Promise<void> | void;
+
+/** Called by CommandExecutor before every attempt (the monitor shows the step as running). */
+export type AttemptStartedListener = (attempt: number) => Promise<void> | void;
 
 export interface ResolvedStepPolicy {
   maxAttempts: number;
