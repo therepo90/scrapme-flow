@@ -100,6 +100,8 @@ otherwise — it has no login.
 
 ```bash
 nvm use && npm install
+./scripts/up.sh                      # everything at once: restarts scrap-anything, sentry-clone, the containers, the
+                                     # monitor (background) and runs hello; ./scripts/up.sh down stops it all
 ./scripts/deps.sh                    # own containers: Postgres :5434, CouchDB :5985, Mailpit :1026/:8026; checks scrap-anything
 ./scripts/monitor.sh                 # terminal 1, leave it open: the monitor on http://localhost:3100
 ./scripts/example.sh hello Ada       # terminal 2: the hello flow, then look at it in the monitor

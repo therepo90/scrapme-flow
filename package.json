@@ -24,6 +24,8 @@
     "test:file": "node --import tsx --test",
     "prepublishOnly": "npm run typecheck && npm test && npm run build",
     "monitor": "bash scripts/monitor.sh",
+    "up": "bash scripts/up.sh",
+    "down": "bash scripts/up.sh down",
     "example:hello": "bash scripts/example.sh hello",
     "example:biznesradar": "bash scripts/example.sh biznesradar",
     "deps:up": "bash scripts/deps.sh",

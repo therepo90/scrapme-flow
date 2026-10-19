@@ -161,6 +161,8 @@ In docker for dev (own ports, no clash with scrap-anything / sentry-clone): Post
 
 ```bash
 nvm use
+./scripts/up.sh [EXAMPLE ARGS…]     # restart all (scrap-anything, sentry-clone, containers, monitor in bg) + an example (npm run up)
+./scripts/up.sh down                # stop all of it                                                     (npm run down)
 ./scripts/deps.sh                   # Postgres, CouchDB, Mailpit (reuse or start), scrap-anything + secret, Lighty  (npm run deps:up)
 ./scripts/monitor.sh                # leave open: the monitor UI on :3100 (scripts/monitor.ts)            (npm run monitor)
 ./scripts/example.sh hello [NAME]   # the smallest flow: queued, run by the example process, shown in the monitor
@@ -202,7 +204,7 @@ src/
 dashboard/                     Svelte 5 + Vite: App, RunList, RunDetail, StatusBadge, StepDots; lib/models.ts re-exports
                                the types and constants of src/ (one source of truth); built into dashboard/dist
 examples/                      (no tests) example-services.ts reads .env → ServiceOptions; hello/, biznesradar/
-scripts/                       lib.sh, deps.sh, monitor.sh + monitor.ts, example.sh · selftest.sh · docker-compose.yml
+scripts/                       lib.sh, deps.sh, monitor.sh + monitor.ts, example.sh, up.sh · selftest.sh · docker-compose.yml
 docs/                          FLOWS.md (the flow format, retries), adr/
 ```
 
