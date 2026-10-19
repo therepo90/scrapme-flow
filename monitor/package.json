@@ -1,0 +1,32 @@
+{
+  "name": "scrapme-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The monitor of scrapme flows: a dashboard (Svelte) + JSON API over the run documents in CouchDB. Deployable on CapRover.",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --import tsx src/index.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "tsc -p tsconfig.build.json && npm run build:web",
+    "build:web": "vite build --config web/vite.config.ts",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "deploy": "npm run typecheck && cd .. && caprover deploy -a scrapme-monitor -b main -n captain-01 -p $CAPROVER_PW"
+  },
+  "dependencies": {
+    "scrapme-flow": "^0.2.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.1.0",
+    "@types/node": "^26.2.0",
+    "svelte": "^5.38.0",
+    "tsx": "^4.20.0",
+    "typescript": "^6.0.3",
+    "vite": "^7.1.0"
+  }
+}

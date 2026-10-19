@@ -20,7 +20,7 @@ if npm run -s typecheck; then ok "types OK"; else fail "typecheck failed"; rc=1;
 step "3/6 tests: npm test (every *.test.ts next to its class; fake scrap-anything / CouchDB / SMTP / LightyErrors)"
 if npm test --silent; then ok "tests OK"; else fail "tests failed - see above"; rc=1; fi
 
-step "4/6 build: tsc → dist/ (library + examples) + the Svelte dashboard, and the built hello example runs"
+step "4/6 build: tsc → dist/ (library + examples), and the built hello example runs"
 if npm run -s build >/dev/null; then
   ok "dist/ built"
   if out=$(LOG_LEVEL=error node --env-file-if-exists=.env dist/examples/hello/hello.main.js selftest) && [[ "$out" == *"Hello, selftest!"* ]]; then

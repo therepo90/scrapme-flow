@@ -6,7 +6,7 @@
  * A flow is a list of steps; each step runs one command (an @injectable class; its dependencies come from your
  * app's container). scrapme.flow(flow, input) queues a run; a worker runs it, every command with its own retries
  * and timeout. A failed run is run again by pg-boss; final failures go to LightyErrors. Progress is kept in CouchDB
- * and shown by the monitor.
+ * and shown by the scrapme monitor (a separate app, see monitor/ in the repository).
  */
 import 'reflect-metadata';
 
@@ -75,7 +75,6 @@ export type {
   CouchOptions,
   LightyOptions,
   MailOptions,
-  MonitorOptions,
   PostgresOptions,
   QueueOptions,
   ScrapAnythingOptions,
@@ -85,9 +84,6 @@ export type {
 } from './config/config.models.js';
 export { PgBossFlowQueue } from './queue/pg-boss-flow-queue.js';
 export type { FlowJob, FlowJobData, FlowJobOptions, FlowQueue } from './queue/queue.models.js';
-export { MonitorApi } from './monitor/monitor-api.js';
-export { MonitorServer } from './monitor/monitor-server.js';
-export type { Overview, RunSummary } from './monitor/monitor.models.js';
 export { Logger } from './logging/logger.js';
 export { LINE_LEVEL, LOG_LEVEL } from './logging/logger.models.js';
 export type { LineLevel, LogLevel, LogSink } from './logging/logger.models.js';

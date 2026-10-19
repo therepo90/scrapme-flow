@@ -59,7 +59,9 @@
           <strong>{overview.counts[s]}</strong> {s}
         </button>
       {/each}
-      <a href="{overview.couchUrl}/_utils/#database/{overview.runsDb}/_all_docs" target="_blank" rel="noreferrer">CouchDB</a>
+      {#if overview.couchUrl}
+        <a href="{overview.couchUrl}/_utils/#database/{overview.runsDb}/_all_docs" target="_blank" rel="noreferrer">CouchDB</a>
+      {/if}
     </nav>
   {/if}
 </header>

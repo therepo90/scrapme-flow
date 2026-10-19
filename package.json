@@ -1,7 +1,7 @@
 {
   "name": "scrapme-flow",
-  "version": "0.1.0",
-  "description": "Scraping flows of injectable commands (retries + timeout each), defined in TypeScript, run on pg-boss queues (Postgres), progress in CouchDB, with a Svelte monitoring dashboard. Scrapes through scrap-anything.",
+  "version": "0.2.0",
+  "description": "Scraping flows of injectable commands (retries + timeout each), defined in TypeScript, run on pg-boss queues (Postgres), progress in CouchDB. Scrapes through scrap-anything. The monitor is a separate app.",
   "type": "module",
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -10,27 +10,29 @@
       "types": "./dist/src/index.d.ts",
       "import": "./dist/src/index.js"
     },
+    "./models": {
+      "types": "./dist/src/models.d.ts",
+      "import": "./dist/src/models.js"
+    },
     "./package.json": "./package.json"
   },
   "engines": {
     "node": ">=26"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && npm run build:dashboard",
-    "build:dashboard": "vite build --config dashboard/vite.config.ts",
-    "dashboard:dev": "vite --config dashboard/vite.config.ts",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "test:file": "node --import tsx --test",
     "prepublishOnly": "npm run typecheck && npm test && npm run build",
-    "monitor": "bash scripts/monitor.sh",
-    "up": "bash scripts/up.sh",
-    "down": "bash scripts/up.sh down",
     "example:hello": "bash scripts/example.sh hello",
     "example:biznesradar": "bash scripts/example.sh biznesradar",
     "deps:up": "bash scripts/deps.sh",
     "deps:down": "bash scripts/deps.sh down",
-    "selftest": "bash selftest.sh"
+    "selftest": "bash selftest.sh",
+    "monitor": "bash scripts/monitor.sh",
+    "up": "bash scripts/up.sh",
+    "down": "bash scripts/up.sh down"
   },
   "dependencies": {
     "cheerio": "^1.1.0",
@@ -43,15 +45,12 @@
     "zod": "^4.1.0"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^6.1.0",
     "@types/node": "^26.2.0",
     "@types/nodemailer": "^6.4.17 || ^7.0.0",
     "inversify": "^7.0.0",
     "reflect-metadata": "^0.2.2",
-    "svelte": "^5.38.0",
     "tsx": "^4.20.0",
-    "typescript": "^6.0.3",
-    "vite": "^7.1.0"
+    "typescript": "^6.0.3"
   },
   "peerDependencies": {
     "inversify": "^7.0.0",
@@ -72,7 +71,6 @@
     "dist/src",
     "!dist/src/**/*.test.*",
     "!dist/src/testing",
-    "dashboard/dist",
     "README.md",
     "LICENSE"
   ]

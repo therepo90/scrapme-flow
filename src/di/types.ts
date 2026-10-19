@@ -9,7 +9,6 @@ export const TYPES = {
   CouchConfig: Symbol.for('scrapme.CouchConfig'),
   MailConfig: Symbol.for('scrapme.MailConfig'),
   LightyConfig: Symbol.for('scrapme.LightyConfig'),
-  MonitorConfig: Symbol.for('scrapme.MonitorConfig'),
   Logger: Symbol.for('scrapme.Logger'),
   Container: Symbol.for('scrapme.Container'),
   FlowScheduler: Symbol.for('scrapme.FlowScheduler'),
@@ -25,6 +24,4 @@ export const TYPES = {
   CouchConnection: Symbol.for('scrapme.CouchConnection'),
   Mailer: Symbol.for('scrapme.Mailer'),
   ScrapAnythingClient: Symbol.for('scrapme.ScrapAnythingClient'),
-  MonitorApi: Symbol.for('scrapme.MonitorApi'),
-  MonitorServer: Symbol.for('scrapme.MonitorServer'),
 } as const;

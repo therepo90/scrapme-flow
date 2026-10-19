@@ -9,7 +9,6 @@ import type { FlowJobProcessor } from './flow/flow-job-processor.js';
 import type { FlowScheduler } from './flow/flow-scheduler.js';
 import type { Flow } from './flow/flow.js';
 import { FINAL_RUN_STATUSES, type ScheduleOptions, type WaitOptions } from './flow/flow.models.js';
-import type { MonitorServer } from './monitor/monitor-server.js';
 import type { FlowQueue } from './queue/queue.models.js';
 import type { ErrorReporter } from './reporting/reporting.models.js';
 import type { FlowRunDoc, RunStore } from './storage/storage.models.js';
@@ -28,14 +27,15 @@ export class RunWaitTimeoutError extends Error {
 }
 
 /**
- * Runs flows on pg-boss queues: every run is a job, retried by pg-boss; its progress is in CouchDB and on the monitor.
+ * Runs flows on pg-boss queues: every run is a job, retried by pg-boss; its progress is in CouchDB (the separate
+ * scrapme monitor app shows it).
  *
  *   const scrapme = Scrapme.create({
  *     container: appContainer,
  *     postgres: { connectionString: 'postgres://…' }, couch: { url, user, password },
- *     scrapAnything: { url, apiSecret }, monitor: { port: 3100 },
+ *     scrapAnything: { url, apiSecret },
  *   });
- *   await scrapme.start();                                           // connects pg-boss (and starts the monitor)
+ *   await scrapme.start();                                           // connects pg-boss
  *   const runId = await scrapme.flow(titlesFlow, { url: 'https://…' }); // queues a run, starts this flow's worker
  *   const run = await scrapme.waitFor(runId);                        // optional: wait for the end
  *   await scrapme.stop();
@@ -61,12 +61,11 @@ export class Scrapme {
     return new Scrapme(ContainerBuilder.build(config, container), config);
   }
 
-  /** Connect pg-boss (it creates its tables on the first start) and start the monitor. */
+  /** Connect pg-boss (it creates its tables on the first start). */
   public async start(options: StartOptions = {}): Promise<void> {
     if (this.started) return;
     this.worker = options.worker ?? true;
     await this.container.get<FlowQueue>(TYPES.FlowQueue).start();
-    if (this.config.monitor) await this.container.get<MonitorServer>(TYPES.MonitorServer).start();
     this.started = true;
   }
 
@@ -124,17 +123,11 @@ export class Scrapme {
     }
   }
 
-  /** The monitor's address (when `monitor` was given and start() ran). */
-  public get monitorUrl(): string | null {
-    return this.config.monitor && this.started ? this.container.get<MonitorServer>(TYPES.MonitorServer).url : null;
-  }
-
-  /** Stop the workers (running flows get the shutdown timeout), the queue connection and the monitor. */
+  /** Stop the workers (running flows get the shutdown timeout) and the queue connection. */
   public async stop(): Promise<void> {
     if (!this.started) return;
     this.started = false;
     this.workers.clear();
-    if (this.config.monitor) await this.container.get<MonitorServer>(TYPES.MonitorServer).stop();
     await this.container.get<FlowQueue>(TYPES.FlowQueue).stop();
     await this.container.get<ErrorReporter>(TYPES.ErrorReporter).close();
   }

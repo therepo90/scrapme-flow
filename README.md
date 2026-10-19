@@ -1,10 +1,12 @@
 # scrapme-flow
 
-Scraping flows for Node apps. A flow is a **`*.flow.ts` file** exporting `new Flow({...})`: a list of steps, each
-running a small command class (scrape a page, parse it, save it, mail it…). Every command has its own **retries and
+Scraping flows for Node apps. This repository has two separate things: the **`scrapme-flow` npm library** (root,
+`src/`) and the **monitor** app ([`monitor/`](monitor/README.md)) that shows the runs — deployable on CapRover.
+
+A flow is a **`*.flow.ts` file** exporting `new Flow({...})`: a list of steps, each running a small command class (scrape a page, parse it, save it, mail it…). Every command has its own **retries and
 timeout**. `scrapme.flow(flow, input)` puts a run on a **pg-boss queue** (Postgres) and returns at once; a worker runs
 it, and a failed run is run again by pg-boss. The progress of every run is kept in **CouchDB** and shown by a
-**Svelte monitor**.
+separate **monitor** app.
 
 ```ts
 import { Container } from 'inversify';
@@ -78,23 +80,23 @@ LightyErrors (`lighty.dsn`).
 
 ## Monitor
 
-`monitor: { port: 3100 }` serves the dashboard (Svelte, built into the package) and its JSON API: runs with status
-counts and a flow filter, each run's steps (which one is running, which failed and why), every flow attempt and every
-command attempt with error and duration. API: `GET /api/overview`, `/api/runs?flow=&status=&limit=`,
-`/api/runs/:runId`. It only reads CouchDB, so it can run in its own process. Bound to `127.0.0.1` unless `host` says
-otherwise — it has no login.
+The library has no UI. The runs are documents in CouchDB (`couch.runsDb`, `run:<id>`), and the **scrapme monitor**
+— a separate app in [`monitor/`](monitor/README.md) — shows them: runs with status counts and a flow filter, each
+run's steps (which one is running, which failed and why), every flow attempt and command attempt. Run it locally
+(`./scripts/monitor.sh`) or deploy it to CapRover. Apps that only read runs can use `scrapme-flow/models` (the
+document types and status constants, no Node code).
 
 ## API
 
 | | |
 |---|---|
-| `Scrapme.create(options)` | `container?`, `postgres`, `couch`, `queue?`, `monitor?`, `scrapAnything?`, `mail?`, `lighty?`, `defaults?`, `logLevel?` |
-| `start({ worker? })` | connect pg-boss, start the monitor. `worker: false` = this process only queues runs |
+| `Scrapme.create(options)` | `container?`, `postgres`, `couch`, `queue?`, `scrapAnything?`, `mail?`, `lighty?`, `defaults?`, `logLevel?` |
+| `start({ worker? })` | connect pg-boss. `worker: false` = this process only queues runs |
 | `flow(flow, input, { runId?, startAfter?, priority? })` | queue a run → run id (UUID); starts the flow's worker here on first use |
 | `work(flow)` | run this flow's queued runs in this process without queueing one (a worker-only process) |
 | `getRun(id)`, `listRuns(limit)` | run documents: status, steps with outputs, attempts, errors |
 | `waitFor(id, { timeoutMs? })` | until succeeded / failed (`RunWaitTimeoutError`) |
-| `monitorUrl`, `stop()` | |
+| `stop()` | stop the workers and the queue connection |
 
 ## This repository
 
@@ -106,15 +108,16 @@ nvm use && npm install
 ./scripts/monitor.sh                 # terminal 1, leave it open: the monitor on http://localhost:3100
 ./scripts/example.sh hello Ada       # terminal 2: the hello flow, then look at it in the monitor
 ./scripts/example.sh biznesradar DOM-DEVELOPMENT   # scrape → cheerio → CouchDB → e-mail (needs scrap-anything)
-npm run dashboard:dev                # the dashboard with hot reload (proxies /api to a running monitor)
 ```
 
 The examples read `.env` (see `.env.example`) in `examples/example-services.ts` and pass the values to
-`Scrapme.create`. Examples have no tests.
+`Scrapme.create`. Examples have no tests. [`example-external/`](example-external/README.md) is the hello example as a
+standalone app that installs `scrapme-flow` from npm.
 
 ```bash
 npm test                    # every src/**/*.test.ts — no docker / internet / .env (fake queue, CouchDB, SMTP, Lighty)
-npm run build               # dist/ (tsc) + dashboard/dist (vite)
+npm run build               # dist/ (tsc)
+cd monitor && npm test      # the monitor's tests
 ```
 
 Code layout and rules: `AGENTS.md`. Decisions: `docs/adr/`.

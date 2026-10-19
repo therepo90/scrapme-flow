@@ -1,0 +1,24 @@
+{
+  "name": "scrapme-example-external",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An app that uses the published scrapme-flow library: the hello flow, queued on pg-boss, visible in the scrapme monitor.",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --import tsx src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "inversify": "^7.0.0",
+    "reflect-metadata": "^0.2.2",
+    "scrapme-flow": "^0.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "tsx": "^4.20.0",
+    "typescript": "^6.0.3"
+  }
+}

@@ -2,7 +2,7 @@ import { inject, injectable } from 'inversify';
 import type { CouchConfig } from '../config/config.models.js';
 import { TYPES } from '../di/types.js';
 import { RunDocIds } from './run-doc-ids.js';
-import { DOC_TYPE, type CouchDatabaseApi, type CouchDatabases, type FlowRunDoc, type RunStore } from './storage.models.js';
+import type { CouchDatabaseApi, CouchDatabases, FlowRunDoc, RunStore } from './storage.models.js';
 
 /** RunStore in couch.runsDb: one `run:<id>` document per run. Errors are thrown. */
 @injectable()
@@ -19,7 +19,7 @@ export class CouchRunStore implements RunStore {
   /** null also for a document in another format (written by an older scrapme). */
   public async get(runId: string): Promise<FlowRunDoc | null> {
     const doc = await this.db().get<FlowRunDoc>(RunDocIds.run(runId));
-    return doc && CouchRunStore.isRunDoc(doc) ? doc : null;
+    return RunDocIds.isRunDoc(doc) ? doc : null;
   }
 
   public async update(runId: string, change: (doc: FlowRunDoc) => void): Promise<FlowRunDoc> {
@@ -33,13 +33,9 @@ export class CouchRunStore implements RunStore {
 
   /** Newest first; documents in another format (written by an older scrapme) are skipped. */
   public async list(limit: number): Promise<FlowRunDoc[]> {
-    return (await this.db().byPrefix<FlowRunDoc>(RunDocIds.RUN_PREFIX, limit, true)).filter((d) => CouchRunStore.isRunDoc(d));
+    return (await this.db().byPrefix<FlowRunDoc>(RunDocIds.RUN_PREFIX, limit, true)).filter((d) => RunDocIds.isRunDoc(d));
   }
 
-  /** A run document this version can read (older scrapme versions wrote run:<id> documents of another shape). */
-  public static isRunDoc(doc: Partial<FlowRunDoc>): doc is FlowRunDoc {
-    return doc.type === DOC_TYPE.FLOW_RUN && typeof doc.runId === 'string' && Array.isArray(doc.steps) && Array.isArray(doc.flowAttempts) && doc.steps.every((s) => Array.isArray(s?.attempts));
-  }
 
   private db(): CouchDatabaseApi {
     return this.couch.database(this.config.runsDb);

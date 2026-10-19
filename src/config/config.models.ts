@@ -33,14 +33,6 @@ export interface QueueOptions {
   shutdownTimeoutMs?: number;
 }
 
-/** The monitoring dashboard (Svelte UI + JSON API on /api). */
-export interface MonitorOptions {
-  /** e.g. 3100; 0 = any free port. */
-  port: number;
-  /** Default "127.0.0.1" (only this machine); "0.0.0.0" to open it to the network. */
-  host?: string;
-}
-
 /** scrap-anything — needed by ScrapePageCommand. */
 export interface ScrapAnythingOptions {
   /** e.g. http://localhost:3000 */
@@ -130,7 +122,6 @@ export interface ServiceOptions {
   postgres: PostgresOptions;
   couch: CouchOptions;
   queue?: QueueOptions;
-  monitor?: MonitorOptions;
   scrapAnything?: ScrapAnythingOptions;
   mail?: MailOptions;
   lighty?: LightyOptions;
@@ -147,7 +138,6 @@ export type StepDefaultsConfig = Required<StepDefaults>;
 
 export type PostgresConfig = Required<PostgresOptions>;
 export type QueueConfig = Required<QueueOptions>;
-export type MonitorConfig = Required<MonitorOptions>;
 
 /** Validated, frozen configuration (ConfigBuilder). A missing optional service is null. */
 export interface ScrapmeConfig {
@@ -155,7 +145,6 @@ export interface ScrapmeConfig {
   flow: StepDefaultsConfig;
   postgres: PostgresConfig;
   queue: QueueConfig;
-  monitor: MonitorConfig | null;
   scrapAnything: ScrapAnythingConfig | null;
   couch: CouchConfig;
   mail: MailConfig | null;

@@ -21,7 +21,7 @@ describe('ConfigBuilder', () => {
       assert.equal(config.couch.url, 'http://couch:5984');
       assert.equal(config.couch.publicUrl, 'http://couch:5984');
       assert.equal(config.couch.runsDb, 'scrapme_runs');
-      assert.deepEqual([config.scrapAnything, config.mail, config.lighty, config.monitor], [null, null, null, null]);
+      assert.deepEqual([config.scrapAnything, config.mail, config.lighty], [null, null, null]);
     });
 
     it('refuses options without postgres or couch', () => {
@@ -30,10 +30,9 @@ describe('ConfigBuilder', () => {
     });
 
     it('fills in the defaults of optional services that are given', () => {
-      const config = ConfigBuilder.build({ ...REQUIRED, scrapAnything: SCRAP, monitor: { port: 3100 }, queue: { prefix: 'jobs_' } });
+      const config = ConfigBuilder.build({ ...REQUIRED, scrapAnything: SCRAP, queue: { prefix: 'jobs_' } });
 
       assert.deepEqual(config.scrapAnything, { url: 'http://localhost:3000', apiSecret: 's3cret', requestTimeoutMs: 30_000, pollIntervalMs: 2_000, waitTimeoutMs: 600_000, stepTimeoutMs: 660_000, stepRetries: 1 });
-      assert.deepEqual(config.monitor, { port: 3100, host: '127.0.0.1' });
       assert.equal(config.queue.prefix, 'jobs_');
       assert.equal(config.queue.retries, 3);
     });

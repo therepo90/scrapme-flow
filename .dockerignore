@@ -1,0 +1,19 @@
+# CapRover sends the repository; only monitor/ goes into the image (see monitor/Dockerfile)
+node_modules
+dist
+.env
+.git
+.idea
+*.log
+_to_delete
+.monitor.pid
+src
+examples
+example-external
+docs
+scripts
+monitor/node_modules
+monitor/dist
+monitor/web/dist
+monitor/.env
+monitor/caprover.env

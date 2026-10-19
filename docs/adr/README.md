@@ -15,3 +15,4 @@ Every commit adds an ADR (see AGENTS.md) — copy `template.md`.
 | [0007](0007-pg-boss-flows-resume-monitor.md) | Flows run on pg-boss, resume from the failed step, explicit services, Svelte monitor | Amended by 0008 |
 | [0008](0008-flows-passed-to-flow-no-resume.md) | Flows passed only to `flow()`, one queue per flow, no resume (for now) | Accepted |
 | [0009](0009-one-script-for-the-dev-environment.md) | One script restarts the whole dev environment | Accepted |
+| [0010](0010-monitor-is-a-separate-app.md) | The monitor is a separate app, deployable on CapRover | Accepted |

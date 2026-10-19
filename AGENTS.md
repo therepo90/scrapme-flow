@@ -131,12 +131,13 @@ A **library** (npm `scrapme-flow`) for scraping flows of commands (command patte
 TypeScript file `*.flow.ts` exporting `new Flow({ name, params, steps, retries?, … })` — JSON-like configuration plus
 the command classes (format: `docs/FLOWS.md`). The app passes **its container and the connection data of every
 service** — scrapme reads no environment: `Scrapme.create({ container, postgres, couch, scrapAnything?, mail?,
-lighty?, queue?, monitor?, defaults? })`, `await start()`, then `flow(flow, input)` **queues** a run (one **pg-boss**
+lighty?, queue?, defaults? })`, `await start()`, then `flow(flow, input)` **queues** a run (one **pg-boss**
 job on the flow's own queue) and starts that flow's worker in this process. Flows are not registered anywhere else.
 The worker runs every step; each step is one command with its own **retries and timeout** (in process). A step that
 gives up fails the flow attempt and **pg-boss runs the whole flow again** (delay, backoff, expiry). The run document
-in **CouchDB** has the status, every step with its attempts and (shortened) output; the **monitor** (node:http +
-Svelte dashboard) only reads those documents. A run that fails for good is reported once to **LightyErrors**.
+in **CouchDB** has the status, every step with its attempts and (shortened) output. The **monitor** is a separate
+app in `monitor/` (node:http + Svelte dashboard, deployable on CapRover) that only reads those documents; it uses
+`scrapme-flow/models` (types + constants, no Node code) from npm. A run that fails for good is reported once to **LightyErrors**.
 
 ```
 app: Scrapme.create({ container, postgres, couch, … }) ─▶ ConfigBuilder (zod) ─▶ ContainerBuilder (child of the app's, autobind)
@@ -146,7 +147,7 @@ pg-boss worker ─▶ FlowJobProcessor.process(f, job)
    │ every step from the first: StepInputBuilder ─▶ CommandResolver ─▶ CommandExecutor (retries + timeout, job signal)
    │     ok   ─▶ step output (preview) in run:<id>
    │     fail ─▶ attempts left? RETRYING + throw (pg-boss runs the flow again) · last / permanent? FAILED + ErrorReporter
-MonitorServer ─▶ MonitorApi (run docs) ─▶ /api/* · dashboard/dist (Svelte)
+monitor/ (separate app): CouchRuns ─▶ MonitorApi ─▶ MonitorServer: /api/*, /health, web/dist (Svelte), basic auth
 ```
 
 Decisions and reasons: `docs/adr/` — read the index before larger changes.
@@ -154,7 +155,7 @@ Decisions and reasons: `docs/adr/` — read the index before larger changes.
 ## Stack
 Node 26 · TypeScript · inversify 7 + reflect-metadata (peer dependencies) · zod 4 · pg-boss 10 (Postgres) · got
 (CouchDB) · nodemailer · cheerio · uuid (v7 run ids) · lighty-errors-client · scrap-anything-client · Svelte 5 + Vite
-(dashboard, dev only — the build ships in the package) · tsx · node:test.
+(only in monitor/) · tsx · node:test.
 In docker for dev (own ports, no clash with scrap-anything / sentry-clone): Postgres 5434, CouchDB 5985, Mailpit 1026/8026.
 
 ## Commands
@@ -164,14 +165,14 @@ nvm use
 ./scripts/up.sh [EXAMPLE ARGS…]     # restart all (scrap-anything, sentry-clone, containers, monitor in bg) + an example (npm run up)
 ./scripts/up.sh down                # stop all of it                                                     (npm run down)
 ./scripts/deps.sh                   # Postgres, CouchDB, Mailpit (reuse or start), scrap-anything + secret, Lighty  (npm run deps:up)
-./scripts/monitor.sh                # leave open: the monitor UI on :3100 (scripts/monitor.ts)            (npm run monitor)
+./scripts/monitor.sh                # leave open: the monitor app (monitor/) on :3100                      (npm run monitor)
 ./scripts/example.sh hello [NAME]   # the smallest flow: queued, run by the example process, shown in the monitor
 ./scripts/example.sh biznesradar [SYMBOL|URL] [--yearly]   # scrape → cheerio → CouchDB → mail
 npm test                            # every src/**/*.test.ts - no docker, internet or .env (examples have no tests)
 npm run test:file -- src/flow/flow-job-processor.test.ts   # one file
 npm run typecheck
-npm run build                       # dist/ (tsc: library + examples) + dashboard/dist (vite)
-npm run dashboard:dev               # dashboard with hot reload, /api proxied to MONITOR_URL (default :3100)
+npm run build                       # dist/ (tsc: library + examples)
+cd monitor && npm test / npm run dev:web / npm run deploy   # the monitor app (monitor/README.md)
 ./selftest.sh                       # all of the above, narrated, log in selftest.log                    (npm run selftest)
 ```
 
@@ -183,7 +184,8 @@ UIs: monitor `http://localhost:3100` · CouchDB Fauxton `http://localhost:5985/_
 ```
 src/
   index.ts                     public API + inject/injectable re-exported
-  scrapme.ts                   Scrapme: create, start, flow, work, getRun, listRuns, waitFor, monitorUrl, stop
+  scrapme.ts                   Scrapme: create, start, flow, work, getRun, listRuns, waitFor, stop
+  models.ts                    `scrapme-flow/models`: run document types + status constants only (browser-safe)
   config/                      config.models.ts (options + resolved config), config-builder.ts (zod, defaults), dsn-check.ts
   di/                          types.ts (TYPES), container.ts (ContainerBuilder: child of the app container, autobind)
   flow/                        flow.models.ts (RUN_STATUS, STEP_STATUS, ATTEMPT_OUTCOME, ERROR_CODE, VALUE_TYPE; configs,
@@ -193,7 +195,6 @@ src/
   queue/                       queue.models.ts (FlowQueue), pg-boss-flow-queue.ts (one queue per flow)
   storage/                     CouchConnection → CouchDatabase (got; update with conflict retry, byPrefix),
                                CouchRunStore (run:<id> docs), run-doc-ids.ts, CouchDocumentStore
-  monitor/                     monitor-api.ts (overview, runs), monitor-server.ts (node:http, /api + dashboard/dist)
   commands/                    ScrapePageCommand, SaveDocumentCommand, SendMailCommand (+ commands.models.ts)
   reporting/                   ErrorReporter: LightyErrorReporter | LogErrorReporter
   mail/                        Mailer: SmtpMailer | UnconfiguredMailer
@@ -201,10 +202,12 @@ src/
   testing/                     not built: TestConfig, TestScrapme, InMemoryFlowQueue (pg-boss-like retries), fakes,
                                FakeScrapAnything, FakeCouchDb, FakeSmtpServer, FakeLighty
   **/*.test.ts                 next to the class they test
-dashboard/                     Svelte 5 + Vite: App, RunList, RunDetail, StatusBadge, StepDots; lib/models.ts re-exports
-                               the types and constants of src/ (one source of truth); built into dashboard/dist
+monitor/                       SEPARATE APP (own package.json, not in the npm package): src/ (CouchRuns, MonitorApi,
+                               MonitorServer, MonitorConfigLoader from env), web/ (Svelte 5 + Vite → web/dist),
+                               Dockerfile (captain-definition in the root points at it), README.md (CapRover deploy)
 examples/                      (no tests) example-services.ts reads .env → ServiceOptions; hello/, biznesradar/
-scripts/                       lib.sh, deps.sh, monitor.sh + monitor.ts, example.sh, up.sh · selftest.sh · docker-compose.yml
+example-external/              SEPARATE APP: the hello flow using scrapme-flow from npm (own package.json, tsconfig)
+scripts/                       lib.sh, deps.sh, monitor.sh, example.sh, up.sh · selftest.sh · docker-compose.yml
 docs/                          FLOWS.md (the flow format, retries), adr/
 ```
 
@@ -265,14 +268,16 @@ cannot fix. A retried flow runs every step again — make side effects idempoten
 10. **Stored previews:** run docs keep previews of outputs (`defaults.maxStoredChars`) — never full HTML.
 11. **One scrape attempt = one scrap-anything job**; its step timeout is longer than the client wait (zod-enforced).
 12. **No literals for states and codes** — `RUN_STATUS`, `STEP_STATUS`, `ATTEMPT_OUTCOME`, `ERROR_CODE`, `VALUE_TYPE`,
-    `DOC_TYPE`, … The dashboard imports them from `src/` through `dashboard/src/lib/models.ts`.
+    `DOC_TYPE`, … The monitor imports them from `scrapme-flow/models`; change the run document → new library
+    version, then the monitor.
 13. **Relative imports in `src/`, `examples/` use `.js`**; tests may use `.ts`. Run TypeScript with `node --import tsx`.
 
 ## Checks specific to this project
-- `./selftest.sh` ends with `✔ self test succeeded` (it builds `dist/` + the dashboard and runs the built hello
+- `./selftest.sh` ends with `✔ self test succeeded` (it builds `dist/` and runs the built hello
   example on the real queue).
 - Touched `flow/`, `queue/` or `storage/`? `flow-job-processor.test.ts` covers the steps, flow retries, permanent
   errors and late jobs; `scrapme.test.ts` the per-flow workers. New config feature → `docs/FLOWS.md` + validator /
   config-builder test.
-- Touched `monitor/` or the run document? `monitor-server.test.ts`, then `./scripts/monitor.sh` and look at a run.
+- Touched `monitor/` or the run document? `cd monitor && npm test`, then `./scripts/monitor.sh` and look at a run.
+  The run document is a contract between the library and the monitor (`RunDocIds.isRunDoc`).
 - Touched reporting? The Lighty test must still see exactly one event per failed run.

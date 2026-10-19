@@ -6,3 +6,4 @@ out/
 _to_delete/
 .idea/
 .monitor.pid
+caprover.env

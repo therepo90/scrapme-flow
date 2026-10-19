@@ -11,5 +11,5 @@
     "outDir": "dist"
   },
   "include": ["src/**/*.ts", "examples/**/*.ts"],
-  "exclude": ["**/*.test.ts", "src/testing/**", "node_modules", "dist"]
+  "exclude": ["**/*.test.ts", "src/testing/**", "node_modules", "dist", "monitor", "example-external"]
 }

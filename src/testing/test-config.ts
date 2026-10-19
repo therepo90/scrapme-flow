@@ -25,7 +25,6 @@ export class TestConfig {
       mail: { ...base.mail!, ...overrides.mail },
       couch: { ...base.couch, ...overrides.couch },
       ...(overrides.queue ? { queue: overrides.queue } : {}),
-      ...(overrides.monitor ? { monitor: overrides.monitor } : {}),
       ...(overrides.lighty ? { lighty: overrides.lighty as LightyConfig } : {}),
     };
   }
@@ -54,7 +53,6 @@ export interface TestServiceOverrides {
   scrapAnything?: Partial<NonNullable<ServiceOptions['scrapAnything']>>;
   couch?: Partial<NonNullable<ServiceOptions['couch']>>;
   queue?: ServiceOptions['queue'];
-  monitor?: ServiceOptions['monitor'];
   mail?: Partial<NonNullable<ServiceOptions['mail']>>;
   lighty?: Partial<NonNullable<ServiceOptions['lighty']>>;
 }

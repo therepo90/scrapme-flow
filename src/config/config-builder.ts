@@ -59,7 +59,6 @@ export class ConfigBuilder {
         shutdownTimeoutMs: ConfigBuilder.ms(0).default(30_000),
       })
       .default({ prefix: ConfigBuilder.QUEUE_PREFIX, retries: 3, retryDelaySeconds: 30, retryBackoff: true, timeoutSeconds: 3_600, concurrency: 1, pollingIntervalSeconds: 2, retentionDays: 7, shutdownTimeoutMs: 30_000 }),
-    monitor: z.strictObject({ port: ConfigBuilder.ms(0).max(65_535), host: z.string().default('127.0.0.1') }).optional(),
     scrapAnything: z
       .strictObject({
         url: z.url(),
@@ -117,7 +116,6 @@ export class ConfigBuilder {
       flow: o.defaults,
       postgres: o.postgres,
       queue: o.queue,
-      monitor: o.monitor ?? null,
       scrapAnything: o.scrapAnything ?? null,
       couch: o.couch,
       mail: o.mail ?? null,

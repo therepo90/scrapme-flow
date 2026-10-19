@@ -11,8 +11,6 @@ import { Logger } from '../logging/logger.js';
 import type { Mailer } from '../mail/mail.models.js';
 import { SmtpMailer } from '../mail/smtp-mailer.js';
 import { UnconfiguredMailer } from '../mail/unconfigured-mailer.js';
-import { MonitorApi } from '../monitor/monitor-api.js';
-import { MonitorServer } from '../monitor/monitor-server.js';
 import { PgBossFlowQueue } from '../queue/pg-boss-flow-queue.js';
 import type { FlowQueue } from '../queue/queue.models.js';
 import { LightyErrorReporter } from '../reporting/lighty-error-reporter.js';
@@ -77,11 +75,6 @@ export class ContainerBuilder {
       );
     }
 
-    c.bind<MonitorApi>(TYPES.MonitorApi).to(MonitorApi);
-    if (config.monitor) {
-      c.bind(TYPES.MonitorConfig).toConstantValue(config.monitor);
-      c.bind<MonitorServer>(TYPES.MonitorServer).to(MonitorServer);
-    }
     return c;
   }
 }

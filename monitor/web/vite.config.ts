@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 /**
- * The monitoring dashboard of scrapme (Svelte 5). Built into dashboard/dist and served by MonitorServer.
- *   npm run dashboard:dev     dev server with hot reload; /api goes to a running monitor (MONITOR_URL)
- *   npm run build:dashboard   dashboard/dist
+ * The dashboard of the scrapme monitor (Svelte 5). Built into web/dist and served by MonitorServer.
+ *   npm run dev:web     dev server with hot reload; /api goes to a running monitor (MONITOR_URL, default :3100)
+ *   npm run build:web   web/dist
  */
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),

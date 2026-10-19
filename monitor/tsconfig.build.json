@@ -1,0 +1,13 @@
+{
+  // npm run build -> dist/ (the server); the dashboard is built by vite into web/dist.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true,
+    "sourceMap": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "exclude": ["**/*.test.ts", "src/testing/**", "node_modules", "dist", "web"]
+}
