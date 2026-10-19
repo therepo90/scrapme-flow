@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    // scrap-anything-client (file:../scrap-anything/client) is read from its TypeScript source through the
+    // "source" export condition - no build of the client needed. Runtime: node --conditions=source --import tsx.
+    "customConditions": ["source"],
+
+    // scrapme is a library: relative imports use .js (resolved to .ts), so the emitted .d.ts work for consumers.
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+
+    // inversify: legacy decorators with explicit @inject tokens (no emitDecoratorMetadata needed).
+    "experimentalDecorators": true,
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts", "examples/**/*.ts", "build/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

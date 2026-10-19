@@ -1,0 +1,18 @@
+{
+  // npm run build -> dist/ (ESM + .d.ts) of the library and the examples; build/copy-flows.main.ts then copies
+  // every *.flow.xml next to the compiled code (tsc does not copy non-TS files).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    // the client from its built dist (npm run build in scrap-anything/client), not from source
+    "customConditions": [],
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts", "examples/**/*.ts"],
+  "exclude": ["**/*.test.ts", "src/testing/**", "node_modules", "dist"]
+}

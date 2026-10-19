@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The flow behind Scrapme.scrape(url): one page through scrap-anything. Format: docs/FLOWS.md -->
+<flow name="scrape">
+  <description>Render one page with scrap-anything and return it (step "page").</description>
+  <tag name="kind" value="quick-scrape"/>
+
+  <param name="url" required="true"/>
+  <param name="headers" type="json"/>
+  <param name="priority" type="number"/>
+  <param name="allowHttpErrors" type="boolean" default="false"/>
+
+  <step key="page" command="ScrapePage">
+    <input>
+      <field name="url" from="url"/>
+      <field name="headers" from="headers" optional="true"/>
+      <field name="priority" from="priority" optional="true"/>
+      <field name="allowHttpErrors" from="allowHttpErrors"/>
+    </input>
+  </step>
+</flow>

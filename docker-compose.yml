@@ -1,0 +1,32 @@
+# Dependencies of scrapme in dev. scripts/deps.sh REUSES what already runs and only starts what is missing:
+#   CouchDB  -> localhost:5984 (usually scrap-anything's CouchDB is already there; ours only with --profile couchdb)
+#   Mailpit  -> SMTP localhost:1025, UI http://localhost:8025 (sentry-clone runs the same one; reused when up)
+# scrapme itself is a library - nothing to run in docker.
+
+services:
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+
+  couchdb:
+    image: couchdb:3.4
+    profiles: ["couchdb"]
+    restart: unless-stopped
+    environment:
+      COUCHDB_USER: ${COUCHDB_USER:-admin}
+      COUCHDB_PASSWORD: ${COUCHDB_PASSWORD:-admin}
+    ports:
+      - "${COUCHDB_PORT:-5984}:5984"
+    volumes:
+      - couchdata:/opt/couchdb/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:5984/_up || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  couchdata:

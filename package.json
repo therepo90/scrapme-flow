@@ -1,0 +1,50 @@
+{
+  "name": "scrapme",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Library for building scraping flows from commands (command pattern + inversify DI), with the flows defined in XML: every step with timeout, retries, error reports (LightyErrors) and stored runs (CouchDB). Scrapes through scrap-anything.",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "npm run build --prefix ../scrap-anything/client && tsc -p tsconfig.build.json && node --import tsx build/copy-flows.main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --conditions=source --import tsx --test \"src/**/*.test.ts\" \"examples/**/*.test.ts\" \"build/**/*.test.ts\"",
+    "test:file": "node --conditions=source --import tsx --test",
+    "test:integration": "node --conditions=source --import tsx --test \"**/*.integration.test.ts\"",
+    "scrape": "bash scripts/scrape.sh",
+    "example:biznesradar": "bash scripts/example.sh biznesradar",
+    "example:biznesradar:built": "node --env-file-if-exists=.env dist/examples/biznesradar/biznesradar.main.js",
+    "example:retry-demo": "bash scripts/example.sh retry-demo",
+    "deps:up": "bash scripts/deps.sh",
+    "deps:down": "bash scripts/deps.sh down",
+    "selftest": "bash selftest.sh"
+  },
+  "dependencies": {
+    "cheerio": "^1.1.0",
+    "got": "^14.4.7",
+    "inversify": "^7.0.0",
+    "lighty-errors-client": "^0.1.1",
+    "nodemailer": "^7.0.0",
+    "reflect-metadata": "^0.2.2",
+    "scrap-anything-client": "file:../scrap-anything/client",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "@types/nodemailer": "^6.4.17 || ^7.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^6.0.3"
+  }
+}

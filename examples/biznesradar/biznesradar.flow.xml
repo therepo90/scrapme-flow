@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Quarterly (or yearly) income statement of a company from biznesradar.pl → CouchDB → e-mail.
+  Run: ./scripts/example.sh biznesradar [SYMBOL | URL] [--yearly]      Format of this file: docs/FLOWS.md
+  Commands: ScrapePage, SaveDocument, SendMail (built in) and ParseIncomeStatement, ComposeIncomeStatementMail
+  (this example, registered by BiznesradarModule).
+-->
+<flow name="biznesradar-income-statement">
+  <description>Scrape the income statement page, read the table with cheerio, store it, mail a summary.</description>
+  <tag name="source" value="biznesradar"/>
+
+  <param name="symbol" required="true"/>
+  <param name="url" required="true"/>
+
+  <!-- 1. scrap-anything renders the page (an async job, polled until done) -->
+  <step key="page" command="ScrapePage">
+    <input>
+      <field name="url" from="url"/>
+      <field name="headers.Accept-Language" value="pl-PL,pl;q=0.9"/>
+    </input>
+  </step>
+
+  <!-- 2. cheerio: the report table → quarters × rows (parsing is deterministic: no retries) -->
+  <step key="report" command="ParseIncomeStatement" retries="0" timeoutMs="30000">
+    <input>
+      <field name="symbol" from="symbol"/>
+      <field name="page" from="page"/>
+    </input>
+  </step>
+
+  <!-- 3. upsert into CouchDB (COUCHDB_DB) under a stable id -->
+  <step key="saved" command="SaveDocument" retries="4" timeoutMs="30000">
+    <input>
+      <field name="id" template="biznesradar:income-statement:{report.symbol}:{report.periodicity}"/>
+      <field name="document" from="report"/>
+      <field name="document.type" value="income-statement"/>
+    </input>
+  </step>
+
+  <!-- 4. the "done" e-mail: compose it, then send it (MAIL_TO; Mailpit in dev) -->
+  <step key="message" command="ComposeIncomeStatementMail" retries="0">
+    <input>
+      <field name="report" from="report"/>
+      <field name="saved" from="saved"/>
+    </input>
+  </step>
+  <step key="mail" command="SendMail" retries="3" timeoutMs="30000">
+    <input from="message"/>
+  </step>
+</flow>

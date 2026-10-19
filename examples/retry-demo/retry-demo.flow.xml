@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Retries, timeouts, DI and error reporting without any website. ./scripts/example.sh retry-demo [--fail]
+  The retry/timeout settings of quote and enriched come from the commands (their `options`); the XML
+  overrides them for "delivered". Format of this file: docs/FLOWS.md
+-->
+<flow name="retry-demo">
+  <tag name="example" value="retry-demo"/>
+
+  <param name="symbol" required="true"/>
+  <param name="fail" type="boolean" default="false"/>
+
+  <!-- fails twice, then works (3 retries allowed by the command) -->
+  <step key="quote" command="FlakyQuote">
+    <input><field name="symbol" from="symbol"/></input>
+  </step>
+  <!-- times out on the first attempt, then works -->
+  <step key="enriched" command="SlowEnrich">
+    <input><field name="quote" from="quote"/></input>
+  </step>
+  <step key="summary" command="Summary">
+    <input>
+      <field name="symbol" from="symbol"/>
+      <field name="enriched" from="enriched"/>
+    </input>
+  </step>
+  <!-- with fail=true: fails on every attempt → stored errors + one report to LightyErrors -->
+  <step key="delivered" command="Downstream" retries="2" retryDelayMs="100">
+    <input>
+      <field name="fail" from="fail"/>
+      <field name="summary" from="summary"/>
+    </input>
+  </step>
+</flow>
