@@ -12,7 +12,8 @@ COUCHDB_USER=$(envval COUCHDB_USER admin)
 COUCHDB_PASSWORD=$(envval COUCHDB_PASSWORD admin)
 COUCHDB_RUNS_DB=scrapme_runs
 POSTGRES_URL=$(envval POSTGRES_URL postgres://scrapme:scrapme@localhost:5434/scrapme)
-MONITOR_URL=http://localhost:$(envval MONITOR_PORT 3100)
+MONITOR_PORT=$(envval MONITOR_PORT 3100)
+MONITOR_URL=http://localhost:$MONITOR_PORT
 MAIL_UI_URL=$(envval MAIL_UI_URL http://localhost:8026)
 SCRAP_ANYTHING_DIR=${SCRAP_ANYTHING_DIR:-../scrap-anything}
 # LightyErrors (the sentry-clone checkout next to this one) - only for creating the scrapme project / DSN
@@ -104,6 +105,27 @@ ensure_lighty_dsn() {
   if [ -z "$dsn" ]; then fail "could not get a DSN from LightyErrors at $LIGHTY_URL: $body"; return 0; fi
   set_env LIGHTY_DSN "$dsn"
   ok "LightyErrors project \"scrapme\" - its DSN saved into .env as LIGHTY_DSN ($LIGHTY_URL/app/)"
+}
+
+# Processes listening on a TCP port: Windows pids from netstat (Git Bash), else lsof / fuser.
+port_pids() {
+  if [ -n "${WINDIR:-}" ] && command -v netstat >/dev/null 2>&1; then
+    netstat -ano | tr -d '\r' | awk -v p=":$1" '$1 == "TCP" && $4 == "LISTENING" && substr($2, length($2) - length(p) + 1) == p { print $5 }' | sort -u
+  elif command -v lsof >/dev/null 2>&1; then lsof -ti "tcp:$1" -sTCP:LISTEN 2>/dev/null | sort -u
+  elif command -v fuser >/dev/null 2>&1; then fuser "$1/tcp" 2>/dev/null | tr -s ' ' '\n' | grep -E '^[0-9]+$'
+  fi
+}
+
+# Stop whatever listens on a port (e.g. a monitor left over from an earlier run). usage: free_port <port> <name>
+free_port() {
+  local pids; pids=$(port_pids "$1")
+  [ -z "$pids" ] && return 0
+  info "port $1 is taken (pid $(echo $pids)) - stopping it ($2)"
+  for pid in $pids; do
+    if [ -n "${WINDIR:-}" ]; then taskkill //F //T //PID "$pid" >/dev/null 2>&1; else kill "$pid" 2>/dev/null; fi
+  done
+  for _ in $(seq 1 10); do [ -z "$(port_pids "$1")" ] && return 0; sleep 1; done
+  fail "port $1 is still taken"; return 1
 }
 
 # Postgres of the flow queue: host:port of POSTGRES_URL accepts TCP connections (bash /dev/tcp, no psql needed).

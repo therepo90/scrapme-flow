@@ -11,6 +11,7 @@ MONITOR_PID_FILE=.monitor.pid
 
 stop_monitor() {
   if [ -f "$MONITOR_PID_FILE" ]; then kill "$(cat "$MONITOR_PID_FILE")" 2>/dev/null; rm -f "$MONITOR_PID_FILE"; fi
+  free_port "$MONITOR_PORT" "monitor"
 }
 
 stop_all() {
@@ -36,16 +37,18 @@ step "sentry-clone (LightyErrors)"
 step "scrapme's dependencies"
 ./scripts/deps.sh || exit 1
 
-step "monitor (background, log: monitor.log)"
-./scripts/monitor.sh > monitor.log 2>&1 &
+step "monitor (background, keeps running after this script; log: monitor.log)"
+free_port "$MONITOR_PORT" "monitor" || exit 1
+nohup ./scripts/monitor.sh > monitor.log 2>&1 < /dev/null &
 echo $! > "$MONITOR_PID_FILE"
+disown 2>/dev/null || true
 for i in $(seq 1 120); do
-  up "$MONITOR_URL/api/overview" && break
   kill -0 "$(cat "$MONITOR_PID_FILE")" 2>/dev/null || { fail "the monitor exited:"; tail -n 20 monitor.log; exit 1; }
+  up "$MONITOR_URL/health" && break
   (( i % 10 == 0 )) && info "still waiting for the monitor... ${i}s (it builds the dashboard the first time)"
   sleep 1
 done
-up "$MONITOR_URL/api/overview" || { fail "monitor not reachable at $MONITOR_URL"; tail -n 20 monitor.log; exit 1; }
+up "$MONITOR_URL/health" || { fail "monitor not reachable at $MONITOR_URL"; tail -n 20 monitor.log; exit 1; }
 ok "monitor: $MONITOR_URL"
 
 [ $# -eq 0 ] && set -- hello
